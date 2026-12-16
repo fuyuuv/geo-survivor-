@@ -1,0 +1,452 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Coins,
+  Flame,
+  Gauge,
+  Heart,
+  Home,
+  Magnet,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  UserCheck,
+  UserX,
+} from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
+import { GameCanvas, type GameCanvasHandle } from "@/components/GameCanvas";
+import { GameHUD } from "@/components/GameHUD";
+import { GameOverModal, type SaveRunStatus } from "@/components/GameOverModal";
+import { LevelUpModal } from "@/components/LevelUpModal";
+import { GameController } from "@/controllers/gameController";
+import { submitGameRunClient } from "@/models/repositories/leaderboardRepository";
+import type {
+  GameHudSnapshot,
+  GameRunSummary,
+  MetaBonuses,
+  UpgradeOption,
+} from "@/models/types";
+
+const INITIAL_HUD: GameHudSnapshot = {
+  phase: "ready",
+  hp: 100,
+  maxHp: 100,
+  xp: 0,
+  xpToNext: 35,
+  level: 1,
+  elapsedSeconds: 0,
+  score: 0,
+  kills: 0,
+  goldEarned: 0,
+  weapons: {
+    pulse_bolt: 1,
+    orbit_blades: 0,
+    shockwave_nova: 0,
+    chain_spark: 0,
+  },
+  muted: false,
+  bossActive: false,
+  bossHpRatio: 0,
+};
+
+function formatPctBonus(multiplier: number): string {
+  const pct = Math.round((multiplier - 1) * 100);
+  return `+${Math.max(0, pct)}%`;
+}
+
+export default function PlayPage() {
+  const {
+    user,
+    profile,
+    metaBonuses,
+    loading: authLoading,
+    supabaseReady,
+    refreshProfile,
+    setLocalGold,
+  } = useAuth();
+
+  const canvasRef = useRef<GameCanvasHandle | null>(null);
+  const controllerRef = useRef<GameController | null>(null);
+  const mountedRef = useRef(true);
+  const runTokenRef = useRef(0);
+
+  const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
+  const [upgradeOptions, setUpgradeOptions] = useState<UpgradeOption[]>([]);
+  const [runSummary, setRunSummary] = useState<GameRunSummary | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveRunStatus>({ state: "idle" });
+
+  // Keep latest auth refs so GameController callbacks never capture stale closures
+  const authRef = useRef({
+    user,
+    supabaseReady,
+    metaBonuses,
+    refreshProfile,
+    setLocalGold,
+  });
+  authRef.current = {
+    user,
+    supabaseReady,
+    metaBonuses,
+    refreshProfile,
+    setLocalGold,
+  };
+
+  const submitRun = useCallback(async (summary: GameRunSummary, token: number) => {
+    const {
+      user: currentUser,
+      supabaseReady: isReady,
+      refreshProfile: doRefresh,
+      setLocalGold: updateGold,
+    } = authRef.current;
+
+    if (!currentUser || !isReady) {
+      if (mountedRef.current && runTokenRef.current === token) {
+        setSaveStatus({ state: "guest" });
+      }
+      return;
+    }
+
+    if (mountedRef.current && runTokenRef.current === token) {
+      setSaveStatus({ state: "saving" });
+    }
+
+    try {
+      const res = await submitGameRunClient(summary);
+      if (!mountedRef.current || runTokenRef.current !== token) return;
+
+      if (res.ok) {
+        if (typeof res.newGold === "number") {
+          updateGold(res.newGold);
+        }
+        setSaveStatus({ state: "saved", newGold: res.newGold });
+        void doRefresh();
+      } else {
+        setSaveStatus({
+          state: "error",
+          message: res.error ?? "Không thể lưu kết quả. Vui lòng thử lại.",
+        });
+      }
+    } catch {
+      if (!mountedRef.current || runTokenRef.current !== token) return;
+      setSaveStatus({
+        state: "error",
+        message: "Lỗi kết nối máy chủ khi lưu kết quả.",
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    const controller = new GameController({
+      onRender: (model) => {
+        canvasRef.current?.render(model);
+      },
+      onHudChange: (snapshot) => {
+        if (!mountedRef.current) return;
+        setHud(snapshot);
+      },
+      onLevelUp: (options) => {
+        if (!mountedRef.current) return;
+        setUpgradeOptions(options);
+      },
+      onGameOver: (summary) => {
+        if (!mountedRef.current) return;
+        const token = ++runTokenRef.current;
+        setRunSummary(summary);
+        setUpgradeOptions([]);
+        void submitRun(summary, token);
+      },
+    });
+
+    controllerRef.current = controller;
+    controller.renderNow();
+
+    return () => {
+      mountedRef.current = false;
+      controller.destroy();
+      controllerRef.current = null;
+    };
+  }, [submitRun]);
+
+  const handleStartGame = useCallback(() => {
+    const controller = controllerRef.current;
+    if (!controller) return;
+    runTokenRef.current += 1;
+    setRunSummary(null);
+    setUpgradeOptions([]);
+    setSaveStatus({ state: "idle" });
+    const bonuses: MetaBonuses = authRef.current.metaBonuses;
+    controller.start(bonuses);
+  }, []);
+
+  const handleSelectUpgrade = useCallback((option: UpgradeOption) => {
+    setUpgradeOptions([]);
+    controllerRef.current?.selectUpgrade(option);
+  }, []);
+
+  const handleTogglePause = useCallback(() => {
+    controllerRef.current?.togglePause();
+  }, []);
+
+  const handleResume = useCallback(() => {
+    controllerRef.current?.resume();
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    controllerRef.current?.toggleMute();
+  }, []);
+
+  const handleResize = useCallback((width: number, height: number) => {
+    controllerRef.current?.setViewport(width, height);
+  }, []);
+
+  const handlePointerVector = useCallback((dx: number, dy: number) => {
+    controllerRef.current?.setVirtualInput(dx, dy);
+  }, []);
+
+  const handleRetrySave = useCallback(() => {
+    if (!runSummary) return;
+    const token = runTokenRef.current;
+    void submitRun(runSummary, token);
+  }, [runSummary, submitRun]);
+
+  // Allow pressing Enter or Space to start quickly on the Ready screen
+  useEffect(() => {
+    if (hud.phase !== "ready") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Enter" || e.code === "Space") {
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === "A" || target.tagName === "BUTTON")) {
+          return;
+        }
+        e.preventDefault();
+        handleStartGame();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hud.phase, handleStartGame]);
+
+  const hasAnyMetaBonus =
+    metaBonuses.bonusMaxHp > 0 ||
+    metaBonuses.damageMultiplier > 1.001 ||
+    metaBonuses.speedMultiplier > 1.001 ||
+    metaBonuses.magnetMultiplier > 1.001 ||
+    metaBonuses.goldMultiplier > 1.001;
+
+  return (
+    <div className="relative flex-1 w-full h-[calc(100vh-4rem)] min-h-[560px] overflow-hidden bg-obsidian select-none">
+      {/* Live Canvas 2D Arena */}
+      <GameCanvas
+        ref={canvasRef}
+        onResize={handleResize}
+        onPointerMoveVector={handlePointerVector}
+      />
+
+      {/* Active HUD Overlay (during playing, paused, levelup) */}
+      {hud.phase !== "ready" && (
+        <GameHUD
+          hud={hud}
+          onTogglePause={handleTogglePause}
+          onToggleMute={handleToggleMute}
+        />
+      )}
+
+      {/* Ready / Pre-Run Overlay */}
+      {hud.phase === "ready" && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-700/80 bg-slate-900/90 p-6 sm:p-8 shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
+            {/* Title & User Status Badge */}
+            <div className="mb-6 flex flex-col items-center text-center">
+              <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-widest text-cyan-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                Đấu Trường Hình Học
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+                Geo<span className="text-cyan-400">Survivor</span>
+              </h1>
+              <p className="mt-2 max-w-md text-sm text-slate-400">
+                Di chuyển bằng{" "}
+                <span className="font-mono text-slate-200">WASD</span> /{" "}
+                <span className="font-mono text-slate-200">Phím mũi tên</span>{" "}
+                hoặc kéo chuột/chạm. Vũ khí tự động khai hỏa, hạ Boss mỗi 60 giây!
+              </p>
+
+              {/* Auth Badge */}
+              <div className="mt-4">
+                {authLoading ? (
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-1.5 text-xs text-slate-400">
+                    Đang tải hồ sơ người chơi...
+                  </div>
+                ) : user && supabaseReady ? (
+                  <div className="inline-flex flex-wrap items-center justify-center gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1.5 text-xs text-emerald-200">
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+                      {profile?.username ?? user.email ?? "Chiến binh"}
+                    </span>
+                    <span className="h-3 w-px bg-emerald-500/30" />
+                    <span className="flex items-center gap-1 font-mono font-bold text-amber-300">
+                      <Coins className="h-3.5 w-3.5 text-amber-400" />
+                      {(profile?.gold ?? 0).toLocaleString("vi-VN")} G
+                    </span>
+                  </div>
+                ) : (
+                  <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-1.5 text-xs text-amber-200">
+                    <UserX className="h-3.5 w-3.5 text-amber-400" />
+                    <span>Chế độ Khách (không lưu điểm)</span>
+                    <Link
+                      href="/auth"
+                      className="font-semibold text-amber-300 underline decoration-amber-400/60 underline-offset-2 hover:text-amber-200"
+                    >
+                      Đăng nhập
+                    </Link>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Active Meta-Upgrades from Shop */}
+            <div className="mb-6 rounded-xl border border-slate-800 bg-slate-950/75 p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  <ShieldCheck className="h-4 w-4 text-cyan-400" />
+                  Chỉ số Meta từ Cửa hàng
+                </div>
+                <Link
+                  href="/shop"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 transition hover:text-amber-300"
+                >
+                  <ShoppingBag className="h-3.5 w-3.5" />
+                  Nâng cấp thêm
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="rounded-lg border border-slate-800/90 bg-slate-900/80 px-2.5 py-2 text-center">
+                  <Heart className="mx-auto mb-1 h-3.5 w-3.5 text-emerald-400" />
+                  <div className="font-mono text-xs font-bold text-white">
+                    +{Math.round(metaBonuses.bonusMaxHp)}
+                  </div>
+                  <div className="text-[10px] text-slate-400">Máu HP</div>
+                </div>
+
+                <div className="rounded-lg border border-slate-800/90 bg-slate-900/80 px-2.5 py-2 text-center">
+                  <Flame className="mx-auto mb-1 h-3.5 w-3.5 text-rose-400" />
+                  <div className="font-mono text-xs font-bold text-white">
+                    {formatPctBonus(metaBonuses.damageMultiplier)}
+                  </div>
+                  <div className="text-[10px] text-slate-400">Sát thương</div>
+                </div>
+
+                <div className="rounded-lg border border-slate-800/90 bg-slate-900/80 px-2.5 py-2 text-center">
+                  <Gauge className="mx-auto mb-1 h-3.5 w-3.5 text-cyan-400" />
+                  <div className="font-mono text-xs font-bold text-white">
+                    {formatPctBonus(metaBonuses.speedMultiplier)}
+                  </div>
+                  <div className="text-[10px] text-slate-400">Tốc độ</div>
+                </div>
+
+                <div className="rounded-lg border border-slate-800/90 bg-slate-900/80 px-2.5 py-2 text-center">
+                  <Magnet className="mx-auto mb-1 h-3.5 w-3.5 text-purple-400" />
+                  <div className="font-mono text-xs font-bold text-white">
+                    {formatPctBonus(metaBonuses.magnetMultiplier)}
+                  </div>
+                  <div className="text-[10px] text-slate-400">Hút XP</div>
+                </div>
+
+                <div className="col-span-2 sm:col-span-1 rounded-lg border border-slate-800/90 bg-slate-900/80 px-2.5 py-2 text-center">
+                  <Coins className="mx-auto mb-1 h-3.5 w-3.5 text-amber-400" />
+                  <div className="font-mono text-xs font-bold text-white">
+                    {formatPctBonus(metaBonuses.goldMultiplier)}
+                  </div>
+                  <div className="text-[10px] text-slate-400">Vàng</div>
+                </div>
+              </div>
+
+              {!hasAnyMetaBonus && (
+                <p className="mt-2.5 text-center text-[11px] text-slate-500">
+                  Chưa có nâng cấp vĩnh viễn — thu thập Vàng trong trận để cường hóa tại Cửa hàng!
+                </p>
+              )}
+            </div>
+
+            {/* Start CTA */}
+            <button
+              type="button"
+              onClick={handleStartGame}
+              className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-cyan-500 px-6 py-3.5 text-base font-bold text-slate-950 shadow-[0_0_28px_rgba(6,182,212,0.4)] transition hover:bg-cyan-400 active:scale-[0.99]"
+            >
+              <Play className="h-5 w-5 fill-slate-950" />
+              Bắt đầu sinh tồn
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pause Overlay */}
+      {hud.phase === "paused" && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-slate-900/95 p-6 text-center shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
+            <h2 className="text-2xl font-bold text-white">Tạm Dừng</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Nhấn <span className="font-mono text-cyan-300">Esc</span> hoặc{" "}
+              <span className="font-mono text-cyan-300">P</span> để tiếp tục
+            </p>
+
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={handleResume}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-cyan-400"
+              >
+                <Play className="h-4 w-4 fill-slate-950" />
+                Tiếp tục
+              </button>
+
+              <button
+                type="button"
+                onClick={handleStartGame}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-950/80 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-cyan-500/50 hover:text-cyan-300"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Chơi lại
+              </button>
+
+              <Link
+                href="/"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-950/50 px-5 py-2.5 text-sm font-semibold text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
+              >
+                <Home className="h-4 w-4" />
+                Về trang chủ
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Level Up Upgrade Selection Modal */}
+      {hud.phase === "levelup" && upgradeOptions.length > 0 && (
+        <LevelUpModal
+          level={hud.level}
+          options={upgradeOptions}
+          onSelect={handleSelectUpgrade}
+        />
+      )}
+
+      {/* Game Over Summary Modal */}
+      {hud.phase === "gameover" && runSummary && (
+        <GameOverModal
+          summary={runSummary}
+          saveStatus={saveStatus}
+          onRetrySave={handleRetrySave}
+          onPlayAgain={handleStartGame}
+        />
+      )}
+    </div>
+  );
+}
