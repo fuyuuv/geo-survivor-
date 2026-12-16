@@ -251,9 +251,50 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW
   EXECUTE FUNCTION public.handle_new_user();
 
+-- Backfill profiles for any existing auth.users accounts created before trigger setup
+INSERT INTO public.profiles (id, username, gold)
+SELECT
+  u.id,
+  COALESCE(
+    NULLIF(
+      trim(both '_' from regexp_replace(
+        COALESCE(
+          u.raw_user_meta_data->>'username',
+          u.raw_user_meta_data->>'user_name',
+          u.raw_user_meta_data->>'full_name',
+          split_part(COALESCE(u.email, ''), '@', 1)
+        ),
+        '[^a-zA-Z0-9_]+', '_', 'g'
+      )),
+      ''
+    ),
+    'user_' || substr(replace(u.id::text, '-', ''), 1, 8)
+  ) || '_' || substr(replace(u.id::text, '-', ''), 1, 4),
+  0
+FROM auth.users u
+LEFT JOIN public.profiles p ON p.id = u.id
+WHERE p.id IS NULL
+ON CONFLICT DO NOTHING;
+
 -- ============================================================================
--- 5. ROW LEVEL SECURITY (RLS) & POLICIES
+-- 5. TABLE GRANTS & ROW LEVEL SECURITY (RLS) POLICIES
 -- ============================================================================
+
+-- Required on newer Supabase projects where public schema tables do not grant
+-- default privileges to anon / authenticated roles.
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
+GRANT SELECT ON public.profiles TO anon, authenticated;
+GRANT UPDATE (username) ON public.profiles TO authenticated;
+
+GRANT SELECT ON public.game_runs TO anon, authenticated;
+GRANT INSERT ON public.game_runs TO authenticated;
+
+GRANT SELECT ON public.shop_items TO anon, authenticated;
+
+GRANT SELECT ON public.user_upgrades TO authenticated;
+
+GRANT SELECT ON public.transactions TO authenticated;
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.game_runs ENABLE ROW LEVEL SECURITY;
@@ -347,6 +388,11 @@ BEGIN
      OR p_gold_earned IS NULL OR p_gold_earned < 0 THEN
     RAISE EXCEPTION 'Invalid game run metrics' USING ERRCODE = '22023';
   END IF;
+
+  -- Ensure profile exists (self-healing if user signed up before trigger existed)
+  INSERT INTO public.profiles (id, username, gold)
+  VALUES (v_user_id, 'user_' || substr(replace(v_user_id::text, '-', ''), 1, 10), 0)
+  ON CONFLICT (id) DO NOTHING;
 
   UPDATE public.profiles
   SET gold = gold + p_gold_earned
