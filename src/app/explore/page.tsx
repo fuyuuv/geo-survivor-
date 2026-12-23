@@ -101,7 +101,7 @@ function CatalogItemVisual({ item }: { item: StoreItem }) {
   }
 
   return (
-    <div className="relative h-44 w-full overflow-hidden bg-obsidian border-b border-slate-800/80 flex items-center justify-center">
+    <div className="artwork-stage relative h-44 w-full overflow-hidden bg-obsidian border-b border-slate-800/80 flex items-center justify-center">
       <div
         aria-hidden="true"
         className={`absolute inset-0 bg-gradient-to-br ${glow}`}

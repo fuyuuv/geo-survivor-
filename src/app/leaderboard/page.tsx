@@ -265,78 +265,54 @@ export default function LeaderboardPage() {
               </Link>
             </div>
           ) : (
-            /* Data Table */
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-800 bg-obsidian/70 text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                    <th className="py-3.5 px-4 w-20">Hạng</th>
-                    <th className="py-3.5 px-4">Người chơi</th>
-                    <th className="py-3.5 px-4 text-right">Điểm số</th>
-                    <th className="py-3.5 px-4 text-right">Thời gian sống</th>
-                    <th className="py-3.5 px-4 text-right">Quái tiêu diệt</th>
-                    <th className="py-3.5 px-4 text-center">Cấp độ</th>
-                    <th className="py-3.5 px-4 text-right">Ngày chơi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70 text-sm">
-                  {entries.map((entry) => {
-                    const isCurrentUser = Boolean(
-                      user && entry.user_id === user.uid
-                    );
-                    const isTopThree = entry.rank <= 3;
+            /* Responsive Mobile Cards + Desktop Table */
+            <>
+              {/* Mobile Cards (< md) — Zero horizontal overflow */}
+              <div className="md:hidden divide-y divide-slate-800/70">
+                {entries.map((entry) => {
+                  const isCurrentUser = Boolean(
+                    user && entry.user_id === user.uid
+                  );
+                  const isTopThree = entry.rank <= 3;
 
-                    return (
-                      <tr
-                        key={entry.id}
-                        className={`transition-colors ${
-                          isCurrentUser
-                            ? "bg-cyan-500/10 hover:bg-cyan-500/15"
-                            : isTopThree
-                              ? "bg-slate-900/40 hover:bg-slate-800/50"
-                              : "hover:bg-slate-800/40"
-                        }`}
-                      >
-                        <td
-                          className={`py-3.5 px-4 whitespace-nowrap ${
-                            isCurrentUser ? "border-l-2 border-cyan-400" : ""
-                          }`}
-                        >
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`p-3.5 space-y-2.5 transition-colors ${
+                        isCurrentUser
+                          ? "bg-cyan-500/10 border-l-2 border-cyan-400"
+                          : isTopThree
+                            ? "bg-amber-500/5"
+                            : ""
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           <RankBadge rank={entry.rank} />
-                        </td>
-
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`font-semibold ${
-                                isCurrentUser
-                                  ? "text-cyan-300"
-                                  : entry.rank === 1
-                                    ? "text-amber-200"
-                                    : "text-slate-100"
-                              }`}
-                            >
-                              {entry.username}
-                            </span>
-                            {isCurrentUser && (
-                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/30 text-[10px] font-mono uppercase text-cyan-300">
-                                Bạn
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono font-bold text-slate-100">
                           <span
-                            className={
-                              sortBy === "score" ? "text-cyan-300" : "text-slate-200"
-                            }
+                            className={`font-semibold text-sm truncate ${
+                              isCurrentUser
+                                ? "text-cyan-300"
+                                : entry.rank === 1
+                                  ? "text-amber-300"
+                                  : "text-slate-100"
+                            }`}
                           >
-                            {entry.score.toLocaleString("vi-VN")}
+                            {entry.username}
                           </span>
-                        </td>
+                          {isCurrentUser && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/30 text-[10px] font-mono uppercase text-cyan-300 shrink-0">
+                              Bạn
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono font-bold text-sm text-cyan-300 whitespace-nowrap shrink-0">
+                          {entry.score.toLocaleString("vi-VN")} đ
+                        </span>
+                      </div>
 
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
+                        <div className="flex items-center gap-3">
                           <span
                             className={
                               sortBy === "survival_seconds"
@@ -346,30 +322,131 @@ export default function LeaderboardPage() {
                           >
                             {formatDuration(entry.survival_seconds)}
                           </span>
-                        </td>
-
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono text-slate-300">
-                          <span className="inline-flex items-center justify-end gap-1.5">
-                            <Skull className="w-3.5 h-3.5 text-rose-400/80" />
-                            <span>{entry.kills.toLocaleString("vi-VN")}</span>
+                          <span className="inline-flex items-center gap-1 text-slate-300">
+                            <Skull className="w-3 h-3 text-rose-400/80" />
+                            {entry.kills.toLocaleString("vi-VN")}
                           </span>
-                        </td>
-
-                        <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-obsidian border border-slate-800 font-mono text-xs text-slate-300">
+                          <span className="px-1.5 py-0.5 rounded bg-obsidian border border-slate-800 text-[11px] text-slate-300">
                             Lv.{entry.level_reached}
                           </span>
-                        </td>
-
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap text-xs font-mono text-slate-500">
+                        </div>
+                        <span className="text-[11px] text-slate-500">
                           {formatPlayedAt(entry.played_at)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-800 bg-obsidian/70 text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                      <th className="py-3.5 px-4 w-20">Hạng</th>
+                      <th className="py-3.5 px-4">Người chơi</th>
+                      <th className="py-3.5 px-4 text-right">Điểm số</th>
+                      <th className="py-3.5 px-4 text-right">Thời gian sống</th>
+                      <th className="py-3.5 px-4 text-right">Quái tiêu diệt</th>
+                      <th className="py-3.5 px-4 text-center">Cấp độ</th>
+                      <th className="py-3.5 px-4 text-right">Ngày chơi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70 text-sm">
+                    {entries.map((entry) => {
+                      const isCurrentUser = Boolean(
+                        user && entry.user_id === user.uid
+                      );
+                      const isTopThree = entry.rank <= 3;
+
+                      return (
+                        <tr
+                          key={entry.id}
+                          className={`transition-colors ${
+                            isCurrentUser
+                              ? "bg-cyan-500/10 hover:bg-cyan-500/15"
+                              : isTopThree
+                                ? "bg-amber-500/5 hover:bg-amber-500/10"
+                                : "hover:bg-panel/60"
+                          }`}
+                        >
+                          <td
+                            className={`py-3.5 px-4 whitespace-nowrap ${
+                              isCurrentUser ? "border-l-2 border-cyan-400" : ""
+                            }`}
+                          >
+                            <RankBadge rank={entry.rank} />
+                          </td>
+
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`font-semibold ${
+                                  isCurrentUser
+                                    ? "text-cyan-300"
+                                    : entry.rank === 1
+                                      ? "text-amber-300"
+                                      : "text-slate-100"
+                                }`}
+                              >
+                                {entry.username}
+                              </span>
+                              {isCurrentUser && (
+                                <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/30 text-[10px] font-mono uppercase text-cyan-300">
+                                  Bạn
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono font-bold text-slate-100">
+                            <span
+                              className={
+                                sortBy === "score"
+                                  ? "text-cyan-300"
+                                  : "text-slate-200"
+                              }
+                            >
+                              {entry.score.toLocaleString("vi-VN")}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono">
+                            <span
+                              className={
+                                sortBy === "survival_seconds"
+                                  ? "text-emerald-300 font-bold"
+                                  : "text-slate-300"
+                              }
+                            >
+                              {formatDuration(entry.survival_seconds)}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono text-slate-300">
+                            <span className="inline-flex items-center justify-end gap-1.5">
+                              <Skull className="w-3.5 h-3.5 text-rose-400/80" />
+                              <span>{entry.kills.toLocaleString("vi-VN")}</span>
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-obsidian border border-slate-800 font-mono text-xs text-slate-300">
+                              Lv.{entry.level_reached}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap text-xs font-mono text-slate-500">
+                            {formatPlayedAt(entry.played_at)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}

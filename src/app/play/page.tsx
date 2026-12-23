@@ -373,13 +373,15 @@ export default function PlayPage() {
     metaBonuses.goldMultiplier > 1.001;
 
   return (
-    <div className="relative flex-1 w-full h-[calc(100vh-4rem)] min-h-[560px] overflow-hidden bg-obsidian select-none">
-      {/* Live Canvas 2D Arena */}
-      <GameCanvas
-        ref={canvasRef}
-        onResize={handleResize}
-        onPointerMoveVector={handlePointerVector}
-      />
+    <div className="game-arena-scope relative w-full h-[calc(100dvh-4rem)] min-h-[520px] overflow-hidden bg-obsidian select-none">
+      {/* Live Canvas 2D Arena — pinned to full arena bounds */}
+      <div className="absolute inset-0">
+        <GameCanvas
+          ref={canvasRef}
+          onResize={handleResize}
+          onPointerMoveVector={handlePointerVector}
+        />
+      </div>
 
       {/* Active HUD Overlay (during playing, paused, levelup) */}
       {hud.phase !== "ready" && (
@@ -392,8 +394,9 @@ export default function PlayPage() {
 
       {/* Ready / Pre-Run Overlay */}
       {hud.phase === "ready" && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-700/80 bg-slate-900/90 p-6 sm:p-8 shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
+        <div className="absolute inset-0 z-20 overflow-y-auto overscroll-contain bg-slate-950/65 backdrop-blur-sm">
+          <div className="flex min-h-full items-start sm:items-center justify-center p-3 sm:p-4 py-4 sm:py-6">
+            <div className="w-full max-w-xl rounded-2xl border border-slate-700/80 bg-slate-900/95 p-4 sm:p-8 shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
             {/* Title & User Status Badge */}
             <div className="mb-6 flex flex-col items-center text-center">
               <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-widest text-cyan-300">
@@ -640,6 +643,7 @@ export default function PlayPage() {
               <Play className="h-5 w-5 fill-slate-950" />
               Bắt đầu sinh tồn
             </button>
+            </div>
           </div>
         </div>
       )}

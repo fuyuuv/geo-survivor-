@@ -337,18 +337,26 @@ export function GameHUD({
       <div className="flex flex-wrap items-end justify-between gap-3 px-3 sm:px-5 pb-4">
         <div className="flex flex-col gap-2">
           {hud.phase === "playing" && hud.elapsedSeconds < 10 && (
-            <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-cyan-500/25 bg-slate-950/75 px-3 py-1.5 text-xs text-slate-300 backdrop-blur-md">
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
-                WASD
-              </span>
-              <span>hoặc</span>
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
-                Phím mũi tên
-              </span>
-              <span className="text-slate-400">
-                để di chuyển • Cổng Boss ẩn mở mỗi 5 phút
-              </span>
-            </div>
+            <>
+              <div className="inline-flex sm:hidden w-fit items-center gap-1.5 rounded-lg border border-cyan-500/25 bg-slate-950/75 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur-md whitespace-nowrap">
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
+                  Chạm & kéo
+                </span>
+                <span>để di chuyển • Boss ẩn mỗi 5p</span>
+              </div>
+              <div className="hidden sm:inline-flex w-fit items-center gap-2 rounded-lg border border-cyan-500/25 bg-slate-950/75 px-3 py-1.5 text-xs text-slate-300 backdrop-blur-md">
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-cyan-300 whitespace-nowrap">
+                  WASD
+                </span>
+                <span>hoặc</span>
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-cyan-300 whitespace-nowrap">
+                  Phím mũi tên
+                </span>
+                <span className="text-slate-400">
+                  để di chuyển • Cổng Boss ẩn mở mỗi 5 phút
+                </span>
+              </div>
+            </>
           )}
 
           {/* Active Weapon Badges */}

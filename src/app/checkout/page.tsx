@@ -755,10 +755,10 @@ function CheckoutContent() {
                 </div>
 
                 <div className="pt-2 border-t border-slate-800 flex items-baseline justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Tổng tiền thanh toán
+                  <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Tổng thanh toán
                   </span>
-                  <span className="font-mono text-2xl font-extrabold text-amber-300">
+                  <span className="font-mono text-xl sm:text-2xl font-extrabold text-amber-300 whitespace-nowrap shrink-0">
                     {formatVnd(selectedPackage.priceVnd)}
                   </span>
                 </div>

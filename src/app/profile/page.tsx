@@ -332,7 +332,7 @@ function ProfileContent() {
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">
+                    <div className="artwork-stage w-12 h-12 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">
                       <SkinArtworkSvg skinId={skin.id} className="w-10 h-10" />
                     </div>
                     <div className="min-w-0">
@@ -398,7 +398,7 @@ function ProfileContent() {
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">
+                    <div className="artwork-stage w-12 h-12 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">
                       <ModuleArtworkSvg moduleId={mod.id} className="w-10 h-10" />
                     </div>
                     <div className="min-w-0">

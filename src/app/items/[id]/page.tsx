@@ -89,7 +89,7 @@ function DetailItemVisual({ item }: { item: StoreItem }) {
   }
 
   return (
-    <div className="relative aspect-square sm:aspect-[4/3] w-full overflow-hidden rounded-2xl bg-obsidian border border-slate-800 flex items-center justify-center">
+    <div className="artwork-stage relative aspect-square sm:aspect-[4/3] w-full overflow-hidden rounded-2xl bg-obsidian border border-slate-800 flex items-center justify-center">
       <div
         aria-hidden="true"
         className={`absolute inset-0 bg-gradient-to-br ${glow}`}

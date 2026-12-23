@@ -117,7 +117,7 @@ function TopupProgressBar({ status }: { status: OrderStatus }) {
                   />
                 )}
                 <span
-                  className={`text-[11px] font-semibold truncate ${
+                  className={`text-[10px] sm:text-[11px] font-semibold leading-tight ${
                     isReached ? "text-slate-200" : "text-slate-500"
                   }`}
                 >
