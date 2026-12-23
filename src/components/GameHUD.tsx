@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   DIFFICULTY_CONFIGS,
+  getModuleMeta,
   type GameHudSnapshot,
   type WeaponId,
 } from "@/models/types";
@@ -87,6 +88,7 @@ export function GameHUD({
     (w) => (hud.weapons[w.id] ?? 0) > 0
   );
   const diffConfig = DIFFICULTY_CONFIGS[hud.difficulty];
+  const activeModuleMeta = getModuleMeta(hud.equippedModule);
 
   const bannerToneClass =
     hud.bannerTone === "emerald"
@@ -160,6 +162,20 @@ export function GameHUD({
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-fuchsia-500/40 bg-purple-950/80 text-fuchsia-200 backdrop-blur-md">
                   <Sparkles className="w-3 h-3 text-fuchsia-400" />
                   Cổ Vật ×{hud.secretRelicCount}
+                </span>
+              )}
+              {activeModuleMeta && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border backdrop-blur-md ${activeModuleMeta.accentBadge}`}
+                >
+                  <Radio className="w-3 h-3" />
+                  {activeModuleMeta.shortLabel}
+                </span>
+              )}
+              {hud.xpBoostActive && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-emerald-500/45 bg-emerald-950/80 text-emerald-200 backdrop-blur-md">
+                  <Zap className="w-3 h-3 text-emerald-400" />
+                  2× XP
                 </span>
               )}
             </div>

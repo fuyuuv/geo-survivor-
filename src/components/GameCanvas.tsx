@@ -399,32 +399,76 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
           ctx.restore();
         }
 
-        // 3. Shockwave expanding rings
+        // 3. Shockwave expanding rings (double glowing ring when Hyper Nova module is equipped)
+        const isHyperNova = model.loadout.module === "hyper_nova";
         for (let i = 0; i < model.shockwaves.length; i++) {
           const sw = model.shockwaves[i];
           const alpha = Math.max(0, sw.life / sw.maxLife);
 
-          const grad = ctx.createRadialGradient(
-            sw.x,
-            sw.y,
-            Math.max(1, sw.radius * 0.65),
-            sw.x,
-            sw.y,
-            sw.radius
-          );
-          grad.addColorStop(0, "rgba(129, 140, 248, 0)");
-          grad.addColorStop(1, `rgba(129, 140, 248, ${(alpha * 0.35).toFixed(3)})`);
+          if (isHyperNova) {
+            const grad = ctx.createRadialGradient(
+              sw.x,
+              sw.y,
+              Math.max(1, sw.radius * 0.58),
+              sw.x,
+              sw.y,
+              sw.radius
+            );
+            grad.addColorStop(0, "rgba(244, 63, 94, 0)");
+            grad.addColorStop(
+              0.7,
+              `rgba(232, 121, 249, ${(alpha * 0.28).toFixed(3)})`
+            );
+            grad.addColorStop(
+              1,
+              `rgba(244, 63, 94, ${(alpha * 0.45).toFixed(3)})`
+            );
 
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
-          ctx.fill();
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+            ctx.fill();
 
-          ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(165, 180, 252, ${(alpha * 0.95).toFixed(3)})`;
-          ctx.lineWidth = 3 * alpha + 1;
-          ctx.stroke();
+            // Outer glowing rose-magenta ring
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(251, 113, 133, ${(alpha * 0.98).toFixed(3)})`;
+            ctx.lineWidth = 3.8 * alpha + 1.4;
+            ctx.stroke();
+
+            // Inner glowing cyan secondary ring
+            const innerR = Math.max(6, sw.radius * 0.78);
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, innerR, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(103, 232, 249, ${(alpha * 0.92).toFixed(3)})`;
+            ctx.lineWidth = 2.4 * alpha + 1;
+            ctx.stroke();
+          } else {
+            const grad = ctx.createRadialGradient(
+              sw.x,
+              sw.y,
+              Math.max(1, sw.radius * 0.65),
+              sw.x,
+              sw.y,
+              sw.radius
+            );
+            grad.addColorStop(0, "rgba(129, 140, 248, 0)");
+            grad.addColorStop(
+              1,
+              `rgba(129, 140, 248, ${(alpha * 0.35).toFixed(3)})`
+            );
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(165, 180, 252, ${(alpha * 0.95).toFixed(3)})`;
+            ctx.lineWidth = 3 * alpha + 1;
+            ctx.stroke();
+          }
         }
 
         // 4. Pickups (XP emerald diamonds & Gold amber circles)
@@ -486,8 +530,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
           drawEnemy(ctx, e);
         }
 
-        // 6. Orbit Blades (subtle orbit guide + glowing geometric blades)
+        // 6. Orbit Blades (violet phantom blades when Phantom Orbit module is equipped)
         const blades = model.getOrbitBlades();
+        const isPhantomOrbit = model.loadout.module === "phantom_orbit";
         if (blades.length > 0) {
           const orbitRadius = Math.hypot(
             blades[0].x - model.player.x,
@@ -495,8 +540,10 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
           );
           ctx.beginPath();
           ctx.arc(model.player.x, model.player.y, orbitRadius, 0, Math.PI * 2);
-          ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
-          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = isPhantomOrbit
+            ? "rgba(192, 132, 252, 0.24)"
+            : "rgba(56, 189, 248, 0.14)";
+          ctx.lineWidth = isPhantomOrbit ? 1.6 : 1.2;
           ctx.stroke();
 
           for (let i = 0; i < blades.length; i++) {
@@ -507,52 +554,65 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
 
             // Glow halo
             ctx.beginPath();
-            ctx.arc(0, 0, b.radius * 1.25, 0, Math.PI * 2);
-            ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+            ctx.arc(0, 0, b.radius * 1.35, 0, Math.PI * 2);
+            ctx.fillStyle = isPhantomOrbit
+              ? "rgba(168, 85, 247, 0.3)"
+              : "rgba(56, 189, 248, 0.22)";
             ctx.fill();
 
             // Sharp blade diamond
             const r = b.radius;
             ctx.beginPath();
-            ctx.moveTo(0, -r * 1.25);
-            ctx.lineTo(r * 0.65, 0);
-            ctx.lineTo(0, r * 1.25);
-            ctx.lineTo(-r * 0.65, 0);
+            ctx.moveTo(0, -r * 1.3);
+            ctx.lineTo(r * 0.68, 0);
+            ctx.lineTo(0, r * 1.3);
+            ctx.lineTo(-r * 0.68, 0);
             ctx.closePath();
-            ctx.fillStyle = "#38BDF8";
+            ctx.fillStyle = isPhantomOrbit ? "#C084FC" : "#38BDF8";
             ctx.fill();
             ctx.lineWidth = 1.8;
-            ctx.strokeStyle = "#E0F2FE";
+            ctx.strokeStyle = isPhantomOrbit ? "#FAF5FF" : "#E0F2FE";
             ctx.stroke();
             ctx.restore();
           }
         }
 
-        // 7. Pulse Bolt Projectiles with sleek motion trail
+        // 7. Pulse Bolt Projectiles (superheated lime plasma beams with Plasma Rail module)
+        const isPlasmaRail = model.loadout.module === "plasma_rail";
         for (let i = 0; i < model.projectiles.length; i++) {
           const p = model.projectiles[i];
-          const tailX = p.x - p.vx * 0.035;
-          const tailY = p.y - p.vy * 0.035;
+          const trailScale = isPlasmaRail ? 0.048 : 0.035;
+          const tailX = p.x - p.vx * trailScale;
+          const tailY = p.y - p.vy * trailScale;
 
           const grad = ctx.createLinearGradient(tailX, tailY, p.x, p.y);
-          grad.addColorStop(0, "rgba(34, 211, 238, 0)");
-          grad.addColorStop(1, "rgba(34, 211, 238, 0.95)");
+          grad.addColorStop(
+            0,
+            isPlasmaRail ? "rgba(163, 230, 53, 0)" : "rgba(34, 211, 238, 0)"
+          );
+          grad.addColorStop(
+            1,
+            isPlasmaRail
+              ? "rgba(163, 230, 53, 0.98)"
+              : "rgba(34, 211, 238, 0.95)"
+          );
 
           ctx.beginPath();
           ctx.moveTo(tailX, tailY);
           ctx.lineTo(p.x, p.y);
           ctx.strokeStyle = grad;
-          ctx.lineWidth = p.radius * 1.35;
+          ctx.lineWidth = p.radius * (isPlasmaRail ? 1.65 : 1.35);
           ctx.lineCap = "round";
           ctx.stroke();
 
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.radius * 0.72, 0, Math.PI * 2);
-          ctx.fillStyle = "#ECFEFF";
+          ctx.arc(p.x, p.y, p.radius * 0.78, 0, Math.PI * 2);
+          ctx.fillStyle = isPlasmaRail ? "#ECFCCB" : "#ECFEFF";
           ctx.fill();
         }
 
-        // 8. Chain Spark Jagged Lightning Arcs
+        // 8. Chain Spark Jagged Lightning Arcs (golden storm arcs with Storm Conduit module)
+        const isStormConduit = model.loadout.module === "storm_conduit";
         for (let i = 0; i < model.lightningArcs.length; i++) {
           const arc = model.lightningArcs[i];
           if (arc.points.length < 2) continue;
@@ -568,19 +628,78 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
           for (let j = 1; j < arc.points.length; j++) {
             ctx.lineTo(arc.points[j].x, arc.points[j].y);
           }
-          ctx.strokeStyle = `rgba(34, 211, 238, ${(alpha * 0.55).toFixed(3)})`;
-          ctx.lineWidth = 6.5;
+          ctx.strokeStyle = isStormConduit
+            ? `rgba(250, 204, 21, ${(alpha * 0.68).toFixed(3)})`
+            : `rgba(34, 211, 238, ${(alpha * 0.55).toFixed(3)})`;
+          ctx.lineWidth = isStormConduit ? 8 : 6.5;
           ctx.stroke();
 
-          // Bright white-cyan core
-          ctx.strokeStyle = `rgba(236, 254, 255, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = 2.2;
+          // Bright core
+          ctx.strokeStyle = isStormConduit
+            ? `rgba(254, 249, 195, ${alpha.toFixed(3)})`
+            : `rgba(236, 254, 255, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = isStormConduit ? 2.8 : 2.2;
           ctx.stroke();
           ctx.restore();
         }
 
-        // 9. Player (glowing cyan circle + directional indicator + under-player HP bar)
+        // 9. Player (supports equipped geometric skins: default, neon_prism, solar_hexagon)
         const pl = model.player;
+        const activeSkin = model.loadout.skin;
+        const nowSpin = performance.now() * 0.0018;
+
+        // 9a. Geometric skin motion trail
+        if (activeSkin !== "default" && model.playerTrail.length > 0) {
+          for (let i = 0; i < model.playerTrail.length; i++) {
+            const tr = model.playerTrail[i];
+            const scale = 0.55 + tr.alpha * 0.65;
+            ctx.save();
+            ctx.translate(tr.x, tr.y);
+            ctx.globalAlpha = Math.max(0, tr.alpha * 0.48);
+            if (activeSkin === "neon_prism") {
+              drawPolygon(ctx, 4, pl.radius * 1.12 * scale);
+              ctx.fillStyle = "rgba(52, 211, 153, 0.28)";
+              ctx.strokeStyle = "#22D3EE";
+              ctx.lineWidth = 1.6;
+              ctx.fill();
+              ctx.stroke();
+            } else if (activeSkin === "solar_hexagon") {
+              ctx.rotate(nowSpin * 0.8);
+              drawPolygon(ctx, 6, pl.radius * 1.08 * scale);
+              ctx.fillStyle = "rgba(245, 158, 11, 0.25)";
+              ctx.strokeStyle = "#FBBF24";
+              ctx.lineWidth = 1.6;
+              ctx.fill();
+              ctx.stroke();
+            } else if (activeSkin === "void_star") {
+              ctx.rotate(nowSpin * 1.2);
+              drawPolygon(ctx, 4, pl.radius * 1.15 * scale);
+              ctx.strokeStyle = "#E879F9";
+              ctx.fillStyle = "rgba(168, 85, 247, 0.26)";
+              ctx.lineWidth = 1.5;
+              ctx.fill();
+              ctx.stroke();
+            } else if (activeSkin === "crimson_vortex") {
+              ctx.rotate(-nowSpin * 1.4);
+              drawPolygon(ctx, 3, pl.radius * 1.18 * scale);
+              ctx.strokeStyle = "#FB7185";
+              ctx.fillStyle = "rgba(244, 63, 94, 0.25)";
+              ctx.lineWidth = 1.6;
+              ctx.fill();
+              ctx.stroke();
+            } else {
+              // frost_crystal
+              drawPolygon(ctx, 6, pl.radius * 1.08 * scale);
+              ctx.strokeStyle = "#7DD3FC";
+              ctx.fillStyle = "rgba(56, 189, 248, 0.24)";
+              ctx.lineWidth = 1.5;
+              ctx.fill();
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
+
         ctx.save();
         ctx.translate(pl.x, pl.y);
 
@@ -588,31 +707,62 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         const magnetR = model.getMagnetRadius();
         ctx.beginPath();
         ctx.arc(0, 0, magnetR, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(34, 211, 238, 0.06)";
+        ctx.strokeStyle =
+          activeSkin === "solar_hexagon"
+            ? "rgba(251, 191, 36, 0.08)"
+            : activeSkin === "neon_prism"
+              ? "rgba(52, 211, 153, 0.08)"
+              : activeSkin === "void_star"
+                ? "rgba(192, 132, 252, 0.09)"
+                : activeSkin === "crimson_vortex"
+                  ? "rgba(244, 63, 94, 0.09)"
+                  : activeSkin === "frost_crystal"
+                    ? "rgba(125, 211, 252, 0.09)"
+                    : "rgba(34, 211, 238, 0.06)";
         ctx.lineWidth = 1;
         ctx.setLineDash([5, 7]);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Soft player cyan glow
+        // Soft player glow
         const playerGlow = ctx.createRadialGradient(
           0,
           0,
           pl.radius * 0.5,
           0,
           0,
-          pl.radius * 2.25
+          pl.radius * 2.45
         );
-        playerGlow.addColorStop(
-          0,
-          pl.hurtFlash > 0
-            ? "rgba(244, 63, 94, 0.45)"
-            : "rgba(34, 211, 238, 0.38)"
-        );
-        playerGlow.addColorStop(1, "rgba(34, 211, 238, 0)");
+        if (pl.hurtFlash > 0) {
+          playerGlow.addColorStop(0, "rgba(244, 63, 94, 0.45)");
+          playerGlow.addColorStop(1, "rgba(244, 63, 94, 0)");
+        } else if (activeSkin === "neon_prism") {
+          playerGlow.addColorStop(0, "rgba(52, 211, 153, 0.48)");
+          playerGlow.addColorStop(0.55, "rgba(34, 211, 238, 0.25)");
+          playerGlow.addColorStop(1, "rgba(34, 211, 238, 0)");
+        } else if (activeSkin === "solar_hexagon") {
+          playerGlow.addColorStop(0, "rgba(251, 191, 36, 0.52)");
+          playerGlow.addColorStop(0.55, "rgba(245, 158, 11, 0.22)");
+          playerGlow.addColorStop(1, "rgba(245, 158, 11, 0)");
+        } else if (activeSkin === "void_star") {
+          playerGlow.addColorStop(0, "rgba(192, 132, 252, 0.55)");
+          playerGlow.addColorStop(0.55, "rgba(168, 85, 247, 0.25)");
+          playerGlow.addColorStop(1, "rgba(168, 85, 247, 0)");
+        } else if (activeSkin === "crimson_vortex") {
+          playerGlow.addColorStop(0, "rgba(244, 63, 94, 0.55)");
+          playerGlow.addColorStop(0.55, "rgba(251, 146, 60, 0.25)");
+          playerGlow.addColorStop(1, "rgba(244, 63, 94, 0)");
+        } else if (activeSkin === "frost_crystal") {
+          playerGlow.addColorStop(0, "rgba(125, 211, 252, 0.55)");
+          playerGlow.addColorStop(0.55, "rgba(56, 189, 248, 0.24)");
+          playerGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+        } else {
+          playerGlow.addColorStop(0, "rgba(34, 211, 238, 0.38)");
+          playerGlow.addColorStop(1, "rgba(34, 211, 238, 0)");
+        }
         ctx.fillStyle = playerGlow;
         ctx.beginPath();
-        ctx.arc(0, 0, pl.radius * 2.25, 0, Math.PI * 2);
+        ctx.arc(0, 0, pl.radius * 2.45, 0, Math.PI * 2);
         ctx.fill();
 
         // Main player body
@@ -622,30 +772,203 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
             : 1;
         ctx.globalAlpha = blinkAlpha;
 
-        ctx.beginPath();
-        ctx.arc(0, 0, pl.radius, 0, Math.PI * 2);
-        ctx.fillStyle = pl.hurtFlash > 0 ? "#FB7185" : "#06B6D4";
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = pl.hurtFlash > 0 ? "#FFE4E6" : "#A5F3FC";
-        ctx.stroke();
+        if (activeSkin === "neon_prism") {
+          // Outer Neon Prism Diamond
+          drawPolygon(ctx, 4, pl.radius * 1.28);
+          ctx.fillStyle =
+            pl.hurtFlash > 0 ? "#FB7185" : "rgba(6, 182, 212, 0.35)";
+          ctx.fill();
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = pl.hurtFlash > 0 ? "#FFE4E6" : "#22D3EE";
+          ctx.stroke();
 
-        // Inner bright core
-        ctx.beginPath();
-        ctx.arc(0, 0, pl.radius * 0.42, 0, Math.PI * 2);
-        ctx.fillStyle = "#ECFEFF";
-        ctx.fill();
+          // Rotating dashed inner square
+          ctx.save();
+          ctx.rotate(nowSpin);
+          const sq = pl.radius * 1.05;
+          ctx.strokeStyle = "#6EE7B7";
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(-sq / 2, -sq / 2, sq, sq);
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          // Glowing emerald-cyan core
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.48, 0, Math.PI * 2);
+          ctx.fillStyle = "#34D399";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.22, 0, Math.PI * 2);
+          ctx.fillStyle = "#0B1120";
+          ctx.fill();
+        } else if (activeSkin === "solar_hexagon") {
+          // Rotating Solar Hexagon body
+          ctx.save();
+          ctx.rotate(nowSpin * 0.75);
+          drawPolygon(ctx, 6, pl.radius * 1.24);
+          ctx.fillStyle =
+            pl.hurtFlash > 0 ? "#FB7185" : "rgba(245, 158, 11, 0.36)";
+          ctx.fill();
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = pl.hurtFlash > 0 ? "#FFE4E6" : "#FBBF24";
+          ctx.stroke();
+          ctx.restore();
+
+          // Counter-rotating inner dashed hexagon
+          ctx.save();
+          ctx.rotate(-nowSpin * 1.15);
+          drawPolygon(ctx, 6, pl.radius * 0.78);
+          ctx.strokeStyle = "#FEF08A";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          // Bright solar core
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.44, 0, Math.PI * 2);
+          ctx.fillStyle = "#F59E0B";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.2, 0, Math.PI * 2);
+          ctx.fillStyle = "#FEF9C3";
+          ctx.fill();
+        } else if (activeSkin === "void_star") {
+          // 8-point Void Star (two rotating overlapping diamonds)
+          ctx.save();
+          ctx.rotate(nowSpin * 0.9);
+          drawPolygon(ctx, 4, pl.radius * 1.32);
+          ctx.fillStyle =
+            pl.hurtFlash > 0 ? "#FB7185" : "rgba(168, 85, 247, 0.36)";
+          ctx.fill();
+          ctx.lineWidth = 2.3;
+          ctx.strokeStyle = pl.hurtFlash > 0 ? "#FFE4E6" : "#A855F7";
+          ctx.stroke();
+
+          ctx.rotate(Math.PI / 4);
+          drawPolygon(ctx, 4, pl.radius * 1.18);
+          ctx.strokeStyle = "#F0ABFC";
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.restore();
+
+          // Dark abyssal event-horizon center
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.5, 0, Math.PI * 2);
+          ctx.fillStyle = "#1E1B4B";
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#E879F9";
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.18, 0, Math.PI * 2);
+          ctx.fillStyle = "#F5D0FE";
+          ctx.fill();
+        } else if (activeSkin === "crimson_vortex") {
+          // Dual counter-rotating Crimson/Orange triangles
+          ctx.save();
+          ctx.rotate(nowSpin * 1.35);
+          drawPolygon(ctx, 3, pl.radius * 1.36);
+          ctx.fillStyle =
+            pl.hurtFlash > 0 ? "#FDA4AF" : "rgba(244, 63, 94, 0.36)";
+          ctx.fill();
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = "#F43F5E";
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.save();
+          ctx.rotate(-nowSpin * 1.35 + Math.PI);
+          drawPolygon(ctx, 3, pl.radius * 1.24);
+          ctx.strokeStyle = "#FB923C";
+          ctx.lineWidth = 1.9;
+          ctx.stroke();
+          ctx.restore();
+
+          // Fiery core
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.42, 0, Math.PI * 2);
+          ctx.fillStyle = "#F43F5E";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.18, 0, Math.PI * 2);
+          ctx.fillStyle = "#FFF1F2";
+          ctx.fill();
+        } else if (activeSkin === "frost_crystal") {
+          // 6-spoke Frost Crystal prism
+          ctx.save();
+          ctx.rotate(nowSpin * 0.55);
+          for (let s = 0; s < 3; s++) {
+            const a = (s * Math.PI) / 3;
+            ctx.beginPath();
+            ctx.moveTo(
+              Math.cos(a) * -pl.radius * 1.38,
+              Math.sin(a) * -pl.radius * 1.38
+            );
+            ctx.lineTo(
+              Math.cos(a) * pl.radius * 1.38,
+              Math.sin(a) * pl.radius * 1.38
+            );
+            ctx.strokeStyle = "#BAE6FD";
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+          }
+          drawPolygon(ctx, 6, pl.radius * 1.15);
+          ctx.fillStyle =
+            pl.hurtFlash > 0 ? "#FB7185" : "rgba(56, 189, 248, 0.34)";
+          ctx.fill();
+          ctx.lineWidth = 2.3;
+          ctx.strokeStyle = "#38BDF8";
+          ctx.stroke();
+          ctx.restore();
+
+          // Glacier diamond center
+          drawPolygon(ctx, 4, pl.radius * 0.56);
+          ctx.fillStyle = "#E0F2FE";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.2, 0, Math.PI * 2);
+          ctx.fillStyle = "#0284C7";
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius, 0, Math.PI * 2);
+          ctx.fillStyle = pl.hurtFlash > 0 ? "#FB7185" : "#06B6D4";
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = pl.hurtFlash > 0 ? "#FFE4E6" : "#A5F3FC";
+          ctx.stroke();
+
+          // Inner bright core
+          ctx.beginPath();
+          ctx.arc(0, 0, pl.radius * 0.42, 0, Math.PI * 2);
+          ctx.fillStyle = "#ECFEFF";
+          ctx.fill();
+        }
 
         // Directional chevron indicator
         ctx.save();
         ctx.rotate(pl.facingAngle);
         ctx.beginPath();
-        ctx.moveTo(pl.radius + 8, 0);
-        ctx.lineTo(pl.radius + 1, -4.5);
-        ctx.lineTo(pl.radius + 3, 0);
-        ctx.lineTo(pl.radius + 1, 4.5);
+        ctx.moveTo(pl.radius + 9, 0);
+        ctx.lineTo(pl.radius + 2, -4.5);
+        ctx.lineTo(pl.radius + 4, 0);
+        ctx.lineTo(pl.radius + 2, 4.5);
         ctx.closePath();
-        ctx.fillStyle = "#67E8F9";
+        ctx.fillStyle =
+          activeSkin === "solar_hexagon"
+            ? "#FDE047"
+            : activeSkin === "neon_prism"
+              ? "#6EE7B7"
+              : activeSkin === "void_star"
+                ? "#F0ABFC"
+                : activeSkin === "crimson_vortex"
+                  ? "#FB7185"
+                  : activeSkin === "frost_crystal"
+                    ? "#BAE6FD"
+                    : "#67E8F9";
         ctx.fill();
         ctx.restore();
 

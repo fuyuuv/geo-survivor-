@@ -3,6 +3,7 @@
 // ============================================================================
 
 import {
+  DEFAULT_PLAYER_LOADOUT,
   DIFFICULTY_CONFIGS,
   type DifficultyId,
   type EnemyKind,
@@ -12,6 +13,7 @@ import {
   type HudBannerTone,
   type MetaBonuses,
   type PassiveId,
+  type PlayerLoadout,
   type UpgradeOption,
   type WeaponId,
 } from "@/models/types";
@@ -328,8 +330,10 @@ export class GameEngineModel {
   public phase: GamePhase = "ready";
   public difficulty: DifficultyId = "normal";
   public metaBonuses: MetaBonuses = { ...DEFAULT_META_BONUSES };
+  public loadout: PlayerLoadout = { ...DEFAULT_PLAYER_LOADOUT };
 
   public player: PlayerState;
+  public playerTrail: { x: number; y: number; alpha: number }[] = [];
   public weapons: Record<WeaponId, number>;
   public passives: Record<PassiveId, number>;
 
@@ -375,6 +379,7 @@ export class GameEngineModel {
   private pulseCooldown = 0.25;
   private novaCooldown = 1.5;
   private chainCooldown = 1.0;
+  private trailEmitTimer = 0;
 
   private scoreAccumulator = 0;
   private goldFractional = 0;
@@ -419,18 +424,26 @@ export class GameEngineModel {
   public reset(
     bonuses: MetaBonuses = DEFAULT_META_BONUSES,
     initialPhase: GamePhase = "playing",
-    difficulty: DifficultyId = "normal"
+    difficulty: DifficultyId = "normal",
+    loadout: PlayerLoadout = DEFAULT_PLAYER_LOADOUT
   ): void {
     this.metaBonuses = { ...bonuses };
     this.difficulty = difficulty;
+    this.loadout = { ...loadout };
     this.phase = initialPhase;
     this.player = this.createInitialPlayer(this.metaBonuses);
+    this.playerTrail = [];
+    this.trailEmitTimer = 0;
+
+    const hasHyperNova = this.loadout.module === "hyper_nova";
+    const hasPhantomOrbit = this.loadout.module === "phantom_orbit";
+    const hasStormConduit = this.loadout.module === "storm_conduit";
 
     this.weapons = {
       pulse_bolt: 1,
-      orbit_blades: 0,
-      shockwave_nova: 0,
-      chain_spark: 0,
+      orbit_blades: hasPhantomOrbit ? 1 : 0,
+      shockwave_nova: hasHyperNova ? 1 : 0,
+      chain_spark: hasStormConduit ? 1 : 0,
     };
     this.passives = {
       vitality: 0,
@@ -479,8 +492,8 @@ export class GameEngineModel {
     this.bossSpawnCount = 0;
 
     this.pulseCooldown = 0.2;
-    this.novaCooldown = 1.2;
-    this.chainCooldown = 0.9;
+    this.novaCooldown = hasHyperNova ? 0.6 : 1.2;
+    this.chainCooldown = hasStormConduit ? 0.5 : 0.9;
   }
 
   public getDamageMultiplier(): number {
@@ -535,8 +548,9 @@ export class GameEngineModel {
     const level = this.weapons.orbit_blades;
     if (level <= 0) return [];
 
-    const count = level + 1; // 2..6
-    const orbitRadius = 66 + level * 8; // 74..106
+    const isPhantomOrbit = this.loadout.module === "phantom_orbit";
+    const count = level + (isPhantomOrbit ? 2 : 1); // 2..6 (or 3..7 with Phantom Orbit)
+    const orbitRadius = (isPhantomOrbit ? 72 : 66) + level * 8;
     const bladeRadius = 11 + level * 0.8;
     const poses: OrbitBladePose[] = [];
 
@@ -687,6 +701,29 @@ export class GameEngineModel {
     }
     if (this.player.hurtFlash > 0) {
       this.player.hurtFlash = Math.max(0, this.player.hurtFlash - dt);
+    }
+
+    // Update geometric skin motion trail
+    for (let i = this.playerTrail.length - 1; i >= 0; i--) {
+      this.playerTrail[i].alpha -= dt * 3.1;
+      if (this.playerTrail[i].alpha <= 0) {
+        this.playerTrail.splice(i, 1);
+      }
+    }
+    if (this.loadout.skin !== "default") {
+      this.trailEmitTimer -= dt;
+      const moveMag = Math.hypot(this.player.vx, this.player.vy);
+      if (moveMag > 25 && this.trailEmitTimer <= 0) {
+        this.trailEmitTimer = 0.028;
+        this.playerTrail.push({
+          x: this.player.x,
+          y: this.player.y,
+          alpha: 0.65,
+        });
+        if (this.playerTrail.length > 18) {
+          this.playerTrail.shift();
+        }
+      }
     }
   }
 
@@ -1089,14 +1126,17 @@ export class GameEngineModel {
     const cdMult = this.getCooldownMultiplier();
     const dmgMult = this.getDamageMultiplier();
 
-    // 1. Pulse Bolt
+    // 1. Pulse Bolt (boosted by Plasma Rail weapon module)
     const pulseLvl = this.weapons.pulse_bolt;
     if (pulseLvl > 0) {
       this.pulseCooldown -= dt;
       if (this.pulseCooldown <= 0) {
+        const isPlasmaRail = this.loadout.module === "plasma_rail";
         const baseCd = [0.72, 0.64, 0.56, 0.5, 0.42][pulseLvl - 1] ?? 0.42;
-        const count = [1, 2, 2, 3, 4][pulseLvl - 1] ?? 4;
-        const pierce = [1, 1, 2, 2, 3][pulseLvl - 1] ?? 3;
+        const count =
+          ([1, 2, 2, 3, 4][pulseLvl - 1] ?? 4) + (isPlasmaRail ? 1 : 0);
+        const pierce =
+          ([1, 1, 2, 2, 3][pulseLvl - 1] ?? 3) + (isPlasmaRail ? 1 : 0);
         const baseDmg = [22, 26, 32, 38, 46][pulseLvl - 1] ?? 46;
         const damage = Math.round(baseDmg * dmgMult);
 
@@ -1107,7 +1147,7 @@ export class GameEngineModel {
 
         const spreadStep = 0.14;
         const startOffset = -((count - 1) * spreadStep) / 2;
-        const projSpeed = 570;
+        const projSpeed = isPlasmaRail ? 710 : 570;
 
         for (let i = 0; i < count; i++) {
           const angle = baseAngle + startOffset + i * spreadStep;
@@ -1121,7 +1161,7 @@ export class GameEngineModel {
             prevY: this.player.y,
             vx,
             vy,
-            radius: 5.5,
+            radius: isPlasmaRail ? 6.5 : 5.5,
             damage,
             pierceLeft: pierce,
             life: 1.35,
@@ -1135,10 +1175,12 @@ export class GameEngineModel {
       }
     }
 
-    // 2. Orbit Blades
+    // 2. Orbit Blades (boosted by Phantom Orbit weapon module)
     const orbitLvl = this.weapons.orbit_blades;
     if (orbitLvl > 0) {
-      const spinSpeed = 2.55 + orbitLvl * 0.34;
+      const isPhantomOrbit = this.loadout.module === "phantom_orbit";
+      const spinSpeed =
+        (2.55 + orbitLvl * 0.34) * (isPhantomOrbit ? 1.25 : 1);
       this.orbitAngle += spinSpeed * dt;
       const blades = this.getOrbitBlades();
       const baseDmg = [18, 24, 30, 37, 46][orbitLvl - 1] ?? 46;
@@ -1164,7 +1206,7 @@ export class GameEngineModel {
               damage,
               Math.cos(pushAngle) * 110,
               Math.sin(pushAngle) * 110,
-              "#38BDF8",
+              isPhantomOrbit ? "#C084FC" : "#38BDF8",
               events
             );
             break;
@@ -1173,15 +1215,18 @@ export class GameEngineModel {
       }
     }
 
-    // 3. Shockwave Nova
+    // 3. Shockwave Nova (boosted by Hyper Nova weapon module when equipped)
     const novaLvl = this.weapons.shockwave_nova;
     if (novaLvl > 0) {
       this.novaCooldown -= dt;
       if (this.novaCooldown <= 0) {
+        const isHyperNova = this.loadout.module === "hyper_nova";
         const baseCd = [4.6, 4.1, 3.6, 3.1, 2.55][novaLvl - 1] ?? 2.55;
-        const maxRadius = [160, 190, 220, 255, 295][novaLvl - 1] ?? 295;
+        const baseRadius = [160, 190, 220, 255, 295][novaLvl - 1] ?? 295;
+        const maxRadius = Math.round(baseRadius * (isHyperNova ? 1.35 : 1));
         const baseDmg = [28, 38, 50, 65, 84][novaLvl - 1] ?? 84;
-        const knockback = [170, 200, 230, 265, 300][novaLvl - 1] ?? 300;
+        const baseKnockback = [170, 200, 230, 265, 300][novaLvl - 1] ?? 300;
+        const knockback = Math.round(baseKnockback * (isHyperNova ? 1.3 : 1));
         const damage = Math.round(baseDmg * dmgMult);
 
         this.shockwaves.push({
@@ -1192,26 +1237,29 @@ export class GameEngineModel {
           maxRadius,
           damage,
           knockback,
-          life: 0.42,
-          maxLife: 0.42,
-          color: "#818CF8",
+          life: 0.45,
+          maxLife: 0.45,
+          color: isHyperNova ? "#F43F5E" : "#818CF8",
           hitEnemyIds: new Set<number>(),
         });
 
         this.novaCooldown = baseCd * cdMult;
-        this.addScreenShake(4.5);
+        this.addScreenShake(isHyperNova ? 5.8 : 4.5);
         events.nova = true;
       }
     }
 
-    // 4. Chain Spark
+    // 4. Chain Spark (boosted by Storm Conduit weapon module)
     const chainLvl = this.weapons.chain_spark;
     if (chainLvl > 0) {
       this.chainCooldown -= dt;
       if (this.chainCooldown <= 0) {
+        const isStormConduit = this.loadout.module === "storm_conduit";
         const baseCd = [2.2, 1.92, 1.66, 1.42, 1.18][chainLvl - 1] ?? 1.18;
-        const jumps = [3, 4, 5, 6, 8][chainLvl - 1] ?? 8;
-        const range = [260, 285, 310, 340, 375][chainLvl - 1] ?? 375;
+        const jumps =
+          ([3, 4, 5, 6, 8][chainLvl - 1] ?? 8) + (isStormConduit ? 2 : 0);
+        const baseRange = [260, 285, 310, 340, 375][chainLvl - 1] ?? 375;
+        const range = Math.round(baseRange * (isStormConduit ? 1.2 : 1));
         const baseDmg = [26, 34, 43, 54, 68][chainLvl - 1] ?? 68;
         const damage = Math.round(baseDmg * dmgMult);
 
@@ -1291,15 +1339,18 @@ export class GameEngineModel {
       prevY = target.y;
     }
 
+    const isStormConduit = this.loadout.module === "storm_conduit";
+    const sparkColor = isStormConduit ? "#FACC15" : "#67E8F9";
+
     this.lightningArcs.push({
       points,
-      life: 0.22,
-      maxLife: 0.22,
-      color: "#67E8F9",
+      life: isStormConduit ? 0.28 : 0.22,
+      maxLife: isStormConduit ? 0.28 : 0.22,
+      color: sparkColor,
     });
 
     for (const target of chainTargets) {
-      this.damageEnemy(target, damage, 0, 0, "#67E8F9", events);
+      this.damageEnemy(target, damage, 0, 0, sparkColor, events);
     }
   }
 
@@ -1757,7 +1808,7 @@ export class GameEngineModel {
       const postDy = this.player.y - p.y;
       if (postDx * postDx + postDy * postDy <= collectDistSq) {
         if (p.kind === "xp") {
-          this.player.xp += p.value;
+          this.player.xp += p.value * this.loadout.xpMultiplier;
           this.score += 2;
           events.xpPickup = true;
         } else {
@@ -2087,6 +2138,9 @@ export class GameEngineModel {
       secretRelicCount: this.secretRelicCount,
       bannerMessage: this.bannerMessage,
       bannerTone: this.bannerTone,
+      equippedSkin: this.loadout.skin,
+      equippedModule: this.loadout.module,
+      xpBoostActive: this.loadout.xpMultiplier > 1,
     };
   }
 

@@ -4,12 +4,14 @@
 
 import { GameEngineModel, type MoveInput } from "@/models/gameEngineModel";
 import { SoundEngine } from "@/models/soundEngine";
-import type {
-  DifficultyId,
-  GameHudSnapshot,
-  GameRunSummary,
-  MetaBonuses,
-  UpgradeOption,
+import {
+  DEFAULT_PLAYER_LOADOUT,
+  type DifficultyId,
+  type GameHudSnapshot,
+  type GameRunSummary,
+  type MetaBonuses,
+  type PlayerLoadout,
+  type UpgradeOption,
 } from "@/models/types";
 
 export interface GameControllerCallbacks {
@@ -72,14 +74,18 @@ export class GameController {
     this.callbacks.onRender(this.model);
   }
 
-  public start(bonuses: MetaBonuses, difficulty: DifficultyId = "normal"): void {
+  public start(
+    bonuses: MetaBonuses,
+    difficulty: DifficultyId = "normal",
+    loadout: PlayerLoadout = DEFAULT_PLAYER_LOADOUT
+  ): void {
     if (this.destroyed) return;
     this.sound.unlock();
     this.pressedKeys.clear();
     this.virtualInput = { dx: 0, dy: 0 };
     this.pendingUpgrades = [];
 
-    this.model.reset(bonuses, "playing", difficulty);
+    this.model.reset(bonuses, "playing", difficulty, loadout);
     this.lastTimestamp = performance.now();
     this.emitHud(true);
     this.callbacks.onRender(this.model);

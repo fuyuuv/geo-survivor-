@@ -18,13 +18,20 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import {
+  getItemGlowGradient,
+  StoreItemArtwork,
+} from "@/components/ItemArtworkSvg";
 import { useToast } from "@/components/ToastProvider";
 import { fetchPublishedItems } from "@/models/repositories/itemRepository";
 import { instantPurchaseItemWithGems } from "@/models/repositories/orderRepository";
+import { updateUserLoadout } from "@/models/repositories/userRepository";
 import {
   isConsumableItem,
   ITEM_CATEGORIES,
   priceVndToGems,
+  resolveModuleIdFromItem,
+  resolveSkinIdFromItem,
   type ItemCategory,
   type StoreItem,
 } from "@/models/types";
@@ -76,8 +83,7 @@ const CATEGORY_THEME: Record<
 
 function CatalogItemVisual({ item }: { item: StoreItem }) {
   const [imgError, setImgError] = useState(false);
-  const theme =
-    CATEGORY_THEME[item.category] ?? CATEGORY_THEME["Skin Hình Học"];
+  const glow = getItemGlowGradient(item);
   const showImage = Boolean(item.imageUrl?.trim()) && !imgError;
 
   if (showImage) {
@@ -98,7 +104,7 @@ function CatalogItemVisual({ item }: { item: StoreItem }) {
     <div className="relative h-44 w-full overflow-hidden bg-obsidian border-b border-slate-800/80 flex items-center justify-center">
       <div
         aria-hidden="true"
-        className={`absolute inset-0 bg-gradient-to-br ${theme.glow}`}
+        className={`absolute inset-0 bg-gradient-to-br ${glow}`}
       />
       <div
         aria-hidden="true"
@@ -109,115 +115,10 @@ function CatalogItemVisual({ item }: { item: StoreItem }) {
           backgroundSize: "24px 24px",
         }}
       />
-      <svg
-        viewBox="0 0 120 120"
+      <StoreItemArtwork
+        item={item}
         className="relative w-24 h-24 transition-transform duration-300 group-hover:scale-110"
-        fill="none"
-        aria-hidden="true"
-      >
-        {item.category === "Gói Vàng" && (
-          <>
-            <polygon
-              points="60,12 102,36 102,84 60,108 18,84 18,36"
-              stroke={theme.stroke}
-              strokeWidth="2"
-              fill={theme.fill}
-            />
-            <polygon
-              points="60,28 88,44 88,76 60,92 32,76 32,44"
-              stroke={theme.accent}
-              strokeWidth="1.5"
-              strokeDasharray="4 3"
-            />
-            <circle cx="60" cy="60" r="14" fill={theme.stroke} />
-            <circle cx="60" cy="60" r="6" fill="#0b1120" />
-          </>
-        )}
-        {item.category === "Skin Hình Học" && (
-          <>
-            <polygon
-              points="60,10 110,60 60,110 10,60"
-              stroke={theme.stroke}
-              strokeWidth="2"
-              fill={theme.fill}
-            />
-            <rect
-              x="34"
-              y="34"
-              width="52"
-              height="52"
-              rx="6"
-              stroke={theme.accent}
-              strokeWidth="1.5"
-              strokeDasharray="5 4"
-            />
-            <circle cx="60" cy="60" r="13" fill={theme.stroke} />
-            <circle cx="60" cy="60" r="5" fill="#0b1120" />
-          </>
-        )}
-        {item.category === "Vũ Khí Đặc Biệt" && (
-          <>
-            <circle
-              cx="60"
-              cy="60"
-              r="44"
-              stroke={theme.stroke}
-              strokeWidth="1.5"
-              strokeDasharray="6 4"
-            />
-            <polygon
-              points="60,14 96,88 24,88"
-              stroke={theme.stroke}
-              strokeWidth="2"
-              fill={theme.fill}
-            />
-            <polygon
-              points="60,104 90,42 30,42"
-              stroke={theme.accent}
-              strokeWidth="1.25"
-              strokeOpacity="0.7"
-            />
-            <circle cx="60" cy="62" r="9" fill={theme.stroke} />
-          </>
-        )}
-        {item.category === "Thẻ Tăng Sức Mạnh" && (
-          <>
-            <rect
-              x="22"
-              y="14"
-              width="76"
-              height="92"
-              rx="10"
-              stroke={theme.stroke}
-              strokeWidth="2"
-              fill={theme.fill}
-            />
-            <polyline
-              points="40,74 60,52 80,74"
-              stroke={theme.accent}
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <polyline
-              points="40,56 60,34 80,56"
-              stroke={theme.stroke}
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <line
-              x1="44"
-              y1="88"
-              x2="76"
-              y2="88"
-              stroke={theme.stroke}
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-          </>
-        )}
-      </svg>
+      />
     </div>
   );
 }
@@ -239,6 +140,7 @@ export default function ExplorePage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
+  const [equippingId, setEquippingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedCategory, setSelectedCategory] =
     useState<CategoryFilter>("Tất cả");
@@ -311,8 +213,15 @@ export default function ExplorePage() {
         toast.success(
           `Mua thành công ${item.title}! Đã cộng +${(result.goldGranted ?? 0).toLocaleString("vi-VN")} Vàng vào tài khoản.`
         );
+      } else if (
+        resolveSkinIdFromItem(item) !== null ||
+        resolveModuleIdFromItem(item) !== null
+      ) {
+        toast.success(
+          `Đã mở khóa & tự động trang bị ${item.title}! Vào chơi ngay để trải nghiệm.`
+        );
       } else {
-        toast.success(`Đã mở khóa ngay ${item.title}!`);
+        toast.success(`Đã kích hoạt ngay ${item.title}!`);
       }
     } catch (err) {
       toast.error(
@@ -320,6 +229,29 @@ export default function ExplorePage() {
       );
     } finally {
       setPurchasingId(null);
+    }
+  };
+
+  const handleEquipOwnedItem = async (item: StoreItem) => {
+    if (!user || equippingId) return;
+    const skinId = resolveSkinIdFromItem(item);
+    const moduleId = resolveModuleIdFromItem(item);
+    if (!skinId && !moduleId) return;
+
+    setEquippingId(item.id);
+    try {
+      await updateUserLoadout(user.uid, {
+        ...(skinId ? { equippedSkin: skinId } : {}),
+        ...(moduleId ? { equippedModule: moduleId } : {}),
+      });
+      await refreshProfile();
+      toast.success(`Đã trang bị ${item.title}!`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể trang bị vật phẩm."
+      );
+    } finally {
+      setEquippingId(null);
     }
   };
 
@@ -532,6 +464,13 @@ export default function ExplorePage() {
               Boolean(user) &&
               !isConsumableItem(item.category) &&
               ownedItems.includes(item.id);
+            const skinId = resolveSkinIdFromItem(item);
+            const moduleId = resolveModuleIdFromItem(item);
+            const isEquipped =
+              isOwned &&
+              ((skinId !== null && profile?.equippedSkin === skinId) ||
+                (moduleId !== null && profile?.equippedModule === moduleId));
+            const isEquipping = equippingId === item.id;
             const isPurchasing = purchasingId === item.id;
             const insufficientGems = Boolean(user) && playerGems < gemCost;
 
@@ -592,11 +531,30 @@ export default function ExplorePage() {
                         <LogIn className="w-3.5 h-3.5 text-cyan-400" />
                         <span>Đăng nhập để mua</span>
                       </Link>
-                    ) : isOwned ? (
+                    ) : isEquipped ? (
                       <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold text-xs">
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Đã sở hữu</span>
+                        <span>Đang trang bị</span>
                       </span>
+                    ) : isOwned ? (
+                      <button
+                        type="button"
+                        onClick={() => handleEquipOwnedItem(item)}
+                        disabled={Boolean(equippingId)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/45 text-indigo-200 font-bold text-xs transition-colors"
+                      >
+                        {isEquipping ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Đang lưu...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Trang bị ngay</span>
+                          </>
+                        )}
+                      </button>
                     ) : insufficientGems ? (
                       <Link
                         href="/checkout"

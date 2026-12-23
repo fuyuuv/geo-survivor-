@@ -199,8 +199,21 @@ export async function seedDefaultItems(createdByUid: string): Promise<number> {
   }
 
   const itemsCol = collection(db, "items");
+  const existingSnap = await getDocs(itemsCol);
+  const existingTitles = new Set<string>(
+    existingSnap.docs.map((d) => String(d.data()?.title ?? "").trim().toLowerCase())
+  );
+
+  const missingSeeds = DEFAULT_STORE_ITEMS_SEED.filter(
+    (seed) => !existingTitles.has(seed.title.trim().toLowerCase())
+  );
+
+  if (missingSeeds.length === 0) {
+    return 0;
+  }
+
   await Promise.all(
-    DEFAULT_STORE_ITEMS_SEED.map((seed) =>
+    missingSeeds.map((seed) =>
       addDoc(itemsCol, {
         title: seed.title,
         description: seed.description,
@@ -214,5 +227,5 @@ export async function seedDefaultItems(createdByUid: string): Promise<number> {
     )
   );
 
-  return DEFAULT_STORE_ITEMS_SEED.length;
+  return missingSeeds.length;
 }

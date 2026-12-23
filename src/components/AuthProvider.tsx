@@ -32,12 +32,16 @@ import {
 import {
   computeMetaBonuses,
   DEFAULT_SHOP_ITEMS,
+  parseModuleId,
+  parseSkinId,
   upgradesMapToList,
   type MetaBonuses,
+  type PlayerSkinId,
   type UserProfile,
   type UserRole,
   type UserStatus,
   type UserUpgrade,
+  type WeaponModuleId,
 } from "@/models/types";
 
 export interface AuthUserRef {
@@ -181,6 +185,10 @@ async function fetchOrCreateUserDoc(
       gold: Number(data.gold ?? 0),
       gems: Number(data.gems ?? 0),
       ownedItems: parseOwnedItems(data.ownedItems),
+      equippedSkin: parseSkinId(data.equippedSkin),
+      equippedModule: parseModuleId(data.equippedModule),
+      xpBoostUntil:
+        typeof data.xpBoostUntil === "string" ? data.xpBoostUntil : null,
       upgrades: parseUpgrades(data.upgrades),
       createdAt: timestampToIso(data.createdAt),
     };
@@ -202,6 +210,9 @@ async function fetchOrCreateUserDoc(
     gold: 0,
     gems: 0,
     ownedItems: [] as string[],
+    equippedSkin: "default" as PlayerSkinId,
+    equippedModule: "none" as WeaponModuleId,
+    xpBoostUntil: null as string | null,
     upgrades: {} as Record<string, number>,
     createdAt: serverTimestamp(),
   };
@@ -218,6 +229,9 @@ async function fetchOrCreateUserDoc(
     gold: 0,
     gems: 0,
     ownedItems: [],
+    equippedSkin: "default",
+    equippedModule: "none",
+    xpBoostUntil: null,
     upgrades: {},
     createdAt: new Date().toISOString(),
   };
@@ -381,6 +395,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           gold: 0,
           gems: 0,
           ownedItems: [],
+          equippedSkin: "default",
+          equippedModule: "none",
+          xpBoostUntil: null,
           upgrades: {},
           createdAt: serverTimestamp(),
         });
@@ -413,6 +430,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           gold: 0,
           gems: 0,
           ownedItems: [],
+          equippedSkin: "default",
+          equippedModule: "none",
+          xpBoostUntil: null,
           upgrades: {},
           createdAt: new Date().toISOString(),
         };

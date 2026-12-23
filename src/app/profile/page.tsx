@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -12,16 +12,36 @@ import {
   Mail,
   PackageCheck,
   Phone,
+  Play,
   Plus,
+  Radio,
   Save,
   Shield,
+  ShoppingBag,
+  Sparkles,
   User,
+  Zap,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { ModuleArtworkSvg, SkinArtworkSvg } from "@/components/ItemArtworkSvg";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { useToast } from "@/components/ToastProvider";
-import { updateOwnProfile } from "@/models/repositories/userRepository";
-import type { UserRole } from "@/models/types";
+import { fetchPublishedItems } from "@/models/repositories/itemRepository";
+import {
+  updateOwnProfile,
+  updateUserLoadout,
+} from "@/models/repositories/userRepository";
+import {
+  isXpBoostActive,
+  MODULE_CATALOG,
+  resolveModuleIdFromItem,
+  resolveSkinIdFromItem,
+  SKIN_CATALOG,
+  type PlayerSkinId,
+  type StoreItem,
+  type UserRole,
+  type WeaponModuleId,
+} from "@/models/types";
 
 function getRoleMeta(role: UserRole | null): { label: string; style: string } {
   if (role === "admin") {
@@ -54,7 +74,7 @@ function formatDateVi(iso: string | undefined): string {
 }
 
 function ProfileContent() {
-  const { user, profile, role, refreshProfile } = useAuth();
+  const { user, profile, role, firebaseReady, refreshProfile } = useAuth();
   const toast = useToast();
 
   const [fullName, setFullName] = useState<string>("");
@@ -62,12 +82,91 @@ function ProfileContent() {
   const [saving, setSaving] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Inventory / Loadout state
+  const [catalogItems, setCatalogItems] = useState<StoreItem[]>([]);
+  const [equippingKey, setEquippingKey] = useState<string | null>(null);
+
   useEffect(() => {
     if (profile) {
       setFullName(profile.fullName ?? "");
       setPhone(profile.phone ?? "");
     }
   }, [profile]);
+
+  useEffect(() => {
+    let active = true;
+    if (!firebaseReady) return;
+    fetchPublishedItems()
+      .then((items) => {
+        if (active) setCatalogItems(items);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, [firebaseReady]);
+
+  const ownedSkinSet = useMemo(() => {
+    const set = new Set<PlayerSkinId>(["default"]);
+    const owned = new Set(profile?.ownedItems ?? []);
+    for (const item of catalogItems) {
+      if (!owned.has(item.id)) continue;
+      const skin = resolveSkinIdFromItem(item);
+      if (skin) set.add(skin);
+    }
+    return set;
+  }, [catalogItems, profile?.ownedItems]);
+
+  const ownedModuleSet = useMemo(() => {
+    const set = new Set<WeaponModuleId>(["none"]);
+    const owned = new Set(profile?.ownedItems ?? []);
+    for (const item of catalogItems) {
+      if (!owned.has(item.id)) continue;
+      const mod = resolveModuleIdFromItem(item);
+      if (mod) set.add(mod);
+    }
+    return set;
+  }, [catalogItems, profile?.ownedItems]);
+
+  const activeSkin: PlayerSkinId = profile?.equippedSkin ?? "default";
+  const activeModule: WeaponModuleId = profile?.equippedModule ?? "none";
+  const xpBoostOn = isXpBoostActive(profile?.xpBoostUntil);
+
+  async function handleEquipSkin(skin: PlayerSkinId, label: string) {
+    if (!user || equippingKey) return;
+    setEquippingKey(`skin:${skin}`);
+    try {
+      await updateUserLoadout(user.uid, { equippedSkin: skin });
+      await refreshProfile();
+      toast.success(`Đã trang bị ${label}!`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể đổi skin lúc này."
+      );
+    } finally {
+      setEquippingKey(null);
+    }
+  }
+
+  async function handleEquipModule(mod: WeaponModuleId, label: string) {
+    if (!user || equippingKey) return;
+    setEquippingKey(`mod:${mod}`);
+    try {
+      await updateUserLoadout(user.uid, { equippedModule: mod });
+      await refreshProfile();
+      toast.success(
+        mod === "none" ? "Đã gỡ mô-đun vũ khí." : `Đã trang bị ${label}!`
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể đổi mô-đun vũ khí."
+      );
+    } finally {
+      setEquippingKey(null);
+    }
+  }
 
   const roleMeta = getRoleMeta(role);
 
@@ -183,6 +282,227 @@ function ProfileContent() {
           </div>
         </div>
       </div>
+
+      {/* Kho đồ & Trang bị (Skins, Mô-đun Vũ Khí, Thẻ 2x XP) */}
+      <section className="rounded-2xl bg-surface border border-slate-800 p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div>
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-400">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Kho đồ & Trang bị trong game</span>
+            </div>
+            <h2 className="text-base sm:text-lg font-bold text-slate-100 mt-0.5">
+              Trang bị Skin & Mô-đun Vũ Khí đã mua bằng GeoGem
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/explore"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-panel hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-fuchsia-400" />
+              <span>Cửa hàng Gem</span>
+            </Link>
+            <Link
+              href="/play"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-colors"
+            >
+              <Play className="w-3.5 h-3.5 fill-slate-950" />
+              <span>Vào game test ngay</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* Skins Row */}
+        <div className="space-y-2.5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Skin Lõi Nhân Vật ({SKIN_CATALOG.length} mẫu)
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {SKIN_CATALOG.map((skin) => {
+              const owned = ownedSkinSet.has(skin.id);
+              const equipped = activeSkin === skin.id;
+              const busy = equippingKey === `skin:${skin.id}`;
+
+              return (
+                <div
+                  key={skin.id}
+                  className={`rounded-xl bg-obsidian border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                    equipped ? skin.accentBorder : "border-slate-800"
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-12 h-12 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">
+                      <SkinArtworkSvg skinId={skin.id} className="w-10 h-10" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-100">
+                        {skin.name}
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                        {skin.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  {equipped ? (
+                    <span className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Đang trang bị</span>
+                    </span>
+                  ) : owned ? (
+                    <button
+                      type="button"
+                      disabled={Boolean(equippingKey)}
+                      onClick={() => handleEquipSkin(skin.id, skin.name)}
+                      className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-60 text-slate-950 text-xs font-bold transition-colors"
+                    >
+                      {busy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>{busy ? "Đang lưu..." : "Trang bị ngay"}</span>
+                    </button>
+                  ) : (
+                    <Link
+                      href="/explore"
+                      className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-lg bg-panel hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold transition-colors"
+                    >
+                      <Gem className="w-3.5 h-3.5 text-fuchsia-400" />
+                      <span>Chưa sở hữu — Mua bằng Gem</span>
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Weapon Modules Row */}
+        <div className="space-y-2.5 pt-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Mô-đun Vũ Khí Đặc Biệt ({MODULE_CATALOG.length} mô-đun — trang bị 1 mô-đun mỗi trận)
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {MODULE_CATALOG.map((mod) => {
+              const owned = ownedModuleSet.has(mod.id);
+              const equipped = activeModule === mod.id;
+              const busy = equippingKey === `mod:${mod.id}`;
+
+              return (
+                <div
+                  key={mod.id}
+                  className={`rounded-xl bg-obsidian border p-4 flex flex-col justify-between gap-3 ${
+                    equipped ? mod.accentBorder : "border-slate-800"
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-12 h-12 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">
+                      <ModuleArtworkSvg moduleId={mod.id} className="w-10 h-10" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-100">
+                        {mod.name}
+                      </p>
+                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                        {mod.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  {owned ? (
+                    <div className="flex items-center gap-2">
+                      {equipped ? (
+                        <>
+                          <span className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Đang kích hoạt trong game</span>
+                          </span>
+                          <button
+                            type="button"
+                            disabled={Boolean(equippingKey)}
+                            onClick={() =>
+                              handleEquipModule("none", "Không trang bị")
+                            }
+                            className="px-3 py-2 rounded-lg bg-panel hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold transition-colors"
+                          >
+                            Gỡ
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={Boolean(equippingKey)}
+                          onClick={() => handleEquipModule(mod.id, mod.name)}
+                          className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg disabled:opacity-60 text-xs font-bold transition-colors ${mod.accentButton}`}
+                        >
+                          {busy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Radio className="w-3.5 h-3.5" />
+                          )}
+                          <span>Trang bị {mod.shortLabel}</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <Link
+                      href="/explore"
+                      className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-lg bg-panel hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold transition-colors"
+                    >
+                      <Gem className="w-3.5 h-3.5 text-fuchsia-400" />
+                      <span>Chưa sở hữu — Mở khóa tại Cửa hàng</span>
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 2x XP Boost Status */}
+        <div
+          className={`rounded-xl bg-obsidian border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            xpBoostOn ? "border-emerald-500/45" : "border-slate-800"
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0">
+              <Zap className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                Hiệu ứng Tăng Sức Mạnh
+              </p>
+              <p className="text-sm font-bold text-slate-100 mt-0.5">
+                Thẻ Nhân Đôi XP (2× XP)
+              </p>
+              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                Nhân đôi toàn bộ kinh nghiệm nhận được từ ngọc XP trong mọi trận
+                đấu.
+              </p>
+            </div>
+          </div>
+
+          {xpBoostOn ? (
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold shrink-0">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>
+                Đang bật đến {formatDateVi(profile?.xpBoostUntil ?? undefined)}
+              </span>
+            </div>
+          ) : (
+            <Link
+              href="/explore"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-panel hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold shrink-0 transition-colors"
+            >
+              <Gem className="w-3.5 h-3.5 text-fuchsia-400" />
+              <span>Mua Thẻ 2× XP</span>
+            </Link>
+          )}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Account Overview Card */}

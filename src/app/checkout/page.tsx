@@ -70,6 +70,111 @@ function renderPaymentIcon(icon: PaymentMethodOption["icon"]) {
   return <Building2 className="w-4 h-4 text-amber-400" />;
 }
 
+const VNPAY_DEMO_BANKS = [
+  "Vietcombank",
+  "MB Bank",
+  "Techcombank",
+  "BIDV",
+  "ACB",
+] as const;
+
+function DemoQrCode({
+  seed,
+  accentColor,
+  badgeText,
+}: {
+  seed: string;
+  accentColor: string;
+  badgeText: string;
+}) {
+  const size = 21;
+  const cells = useMemo(() => {
+    // Deterministic hash from seed so QR looks realistic and updates per method/package
+    let h = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const grid: boolean[][] = Array.from({ length: size }, () =>
+      Array.from({ length: size }, () => false)
+    );
+
+    const drawFinder = (ox: number, oy: number) => {
+      for (let y = 0; y < 7; y++) {
+        for (let x = 0; x < 7; x++) {
+          const isBorder = x === 0 || x === 6 || y === 0 || y === 6;
+          const isCenter = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+          grid[oy + y][ox + x] = isBorder || isCenter;
+        }
+      }
+    };
+
+    drawFinder(0, 0);
+    drawFinder(size - 7, 0);
+    drawFinder(0, size - 7);
+
+    // Timing patterns
+    for (let i = 8; i < size - 8; i++) {
+      grid[6][i] = i % 2 === 0;
+      grid[i][6] = i % 2 === 0;
+    }
+
+    // Data modules (leave center 5x5 clear for brand badge)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const inTopLeft = x < 8 && y < 8;
+        const inTopRight = x >= size - 8 && y < 8;
+        const inBottomLeft = x < 8 && y >= size - 8;
+        const inCenterBadge = x >= 8 && x <= 12 && y >= 8 && y <= 12;
+        if (inTopLeft || inTopRight || inBottomLeft || inCenterBadge) continue;
+        if (x === 6 || y === 6) continue;
+
+        h = Math.imul(h ^ (x * 31 + y * 17 + 7), 16777619);
+        grid[y][x] = ((h >>> 15) & 1) === 1;
+      }
+    }
+    return grid;
+  }, [seed]);
+
+  return (
+    <div className="relative inline-flex flex-col items-center rounded-2xl bg-white p-3.5 shadow-lg">
+      <svg
+        viewBox={`0 0 ${size} ${size}`}
+        className="w-40 h-40 sm:w-44 sm:h-44"
+        shapeRendering="crispEdges"
+        aria-label={`Mã QR Demo ${badgeText}`}
+      >
+        <rect width={size} height={size} fill="#ffffff" />
+        {cells.map((row, y) =>
+          row.map((filled, x) => {
+            if (!filled) return null;
+            const isFinder =
+              (x < 7 && y < 7) ||
+              (x >= size - 7 && y < 7) ||
+              (x < 7 && y >= size - 7);
+            return (
+              <rect
+                key={`${x}-${y}`}
+                x={x}
+                y={y}
+                width={1}
+                height={1}
+                fill={isFinder ? accentColor : "#0f172a"}
+              />
+            );
+          })
+        )}
+      </svg>
+      <span
+        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wider text-white shadow"
+        style={{ backgroundColor: accentColor }}
+      >
+        {badgeText}
+      </span>
+    </div>
+  );
+}
+
 function CheckoutContent() {
   const router = useRouter();
   const { user, profile } = useAuth();
@@ -81,6 +186,8 @@ function CheckoutContent() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>(
     "Chuyển khoản QR Ngân hàng"
   );
+  const [momoSenderPhone, setMomoSenderPhone] = useState<string>("");
+  const [vnpayBank, setVnpayBank] = useState<string>(VNPAY_DEMO_BANKS[0]);
   const [customerName, setCustomerName] = useState<string>("");
   const [customerPhone, setCustomerPhone] = useState<string>("");
   const [note, setNote] = useState<string>("");
@@ -109,14 +216,16 @@ function CheckoutContent() {
     ? `GEOGEM ${user.uid.slice(0, 6).toUpperCase()}`
     : "GEOGEM";
 
-  async function handleCopyTransferCode() {
+  const vnpayTxnRef = `VNP-${transferCode.replace("GEOGEM ", "")}-${selectedPackage.gems}`;
+
+  async function handleCopyValue(value: string, label: string) {
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard) {
-        await navigator.clipboard.writeText(transferCode);
-        toast.success(`Đã sao chép nội dung: ${transferCode}`);
+        await navigator.clipboard.writeText(value);
+        toast.success(`Đã sao chép ${label}: ${value}`);
       }
     } catch {
-      toast.info(`Nội dung chuyển khoản: ${transferCode}`);
+      toast.info(`${label}: ${value}`);
     }
   }
 
@@ -134,8 +243,17 @@ function CheckoutContent() {
       profile?.fullName?.trim() ||
       user.email.split("@")[0] ||
       "Người chơi";
-    const cleanPhone = customerPhone.trim();
-    const cleanNote = note.trim();
+    const cleanPhone = (
+      customerPhone.trim() ||
+      (paymentMethod === "Ví MoMo" ? momoSenderPhone.trim() : "")
+    ).trim();
+    const extraMethodNote =
+      paymentMethod === "Ví MoMo" && momoSenderPhone.trim()
+        ? `Ví MoMo: ${momoSenderPhone.trim()}`
+        : paymentMethod === "VNPay"
+          ? `VNPAY-QR (${vnpayBank} • ${vnpayTxnRef})`
+          : "";
+    const cleanNote = [extraMethodNote, note.trim()].filter(Boolean).join(" | ");
 
     if (cleanName.length < 2) {
       const msg = "Tên hiển thị phải có ít nhất 2 ký tự.";
@@ -441,41 +559,209 @@ function CheckoutContent() {
               )}
             </div>
 
-            {/* Simulated Transfer Info Box */}
-            <div className="rounded-xl bg-obsidian border border-slate-800 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400">Phương thức</span>
-                <span className="font-semibold text-cyan-300">
-                  {paymentMethod}
-                </span>
+            {/* Interactive Demo QR & Payment Channel Details */}
+            <div className="rounded-xl bg-obsidian border border-slate-800 p-4 space-y-4">
+              {/* Visual Demo QR Card */}
+              <div className="flex flex-col items-center text-center gap-2.5 pb-3.5 border-b border-slate-800/90">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border bg-panel border-slate-700 text-slate-200">
+                  {paymentMethod === "Chuyển khoản QR Ngân hàng" && (
+                    <>
+                      <QrCode className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Quét mã VietQR 24/7 (Demo)</span>
+                    </>
+                  )}
+                  {paymentMethod === "Ví MoMo" && (
+                    <>
+                      <Smartphone className="w-3.5 h-3.5 text-fuchsia-400" />
+                      <span>Quét mã Ví MoMo (Demo)</span>
+                    </>
+                  )}
+                  {paymentMethod === "VNPay" && (
+                    <>
+                      <Building2 className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Cổng VNPAY-QR Liên Ngân Hàng (Demo)</span>
+                    </>
+                  )}
+                </div>
+
+                <DemoQrCode
+                  seed={`${paymentMethod}:${selectedPackage.id}:${transferCode}:${vnpayBank}`}
+                  accentColor={
+                    paymentMethod === "Ví MoMo"
+                      ? "#d946ef"
+                      : paymentMethod === "VNPay"
+                        ? "#2563eb"
+                        : "#0891b2"
+                  }
+                  badgeText={
+                    paymentMethod === "Ví MoMo"
+                      ? "MoMo"
+                      : paymentMethod === "VNPay"
+                        ? "VNPAY"
+                        : "VietQR"
+                  }
+                />
+
+                <p className="text-[11px] text-slate-400">
+                  Mã QR mô phỏng (môi trường Demo — không trừ tiền thật).
+                </p>
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400">Nội dung chuyển khoản</span>
-                <button
-                  type="button"
-                  onClick={handleCopyTransferCode}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-panel hover:bg-slate-800 border border-slate-700 font-mono font-bold text-cyan-300 transition-colors"
-                >
-                  <span>{transferCode}</span>
-                  <Copy className="w-3 h-3" />
-                </button>
-              </div>
+              {/* Channel-Specific Account / Wallet Info */}
+              {paymentMethod === "Chuyển khoản QR Ngân hàng" && (
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Ngân hàng</span>
+                    <span className="font-semibold text-slate-100">
+                      Vietcombank (VCB) — CN TP.HCM
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Số tài khoản</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyValue("1024820200630", "số tài khoản")
+                      }
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-panel hover:bg-slate-800 border border-slate-700 font-mono font-bold text-slate-100 transition-colors"
+                    >
+                      <span>1024 8202 00630</span>
+                      <Copy className="w-3 h-3 text-cyan-400" />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Chủ tài khoản</span>
+                    <span className="font-semibold text-slate-200">
+                      GEOSURVIVOR STUDIO (DEMO)
+                    </span>
+                  </div>
+                </div>
+              )}
 
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400">Tài khoản nhận Gem</span>
-                <span className="text-slate-200 truncate max-w-[180px]">
-                  {profile?.email ?? user?.email ?? "—"}
-                </span>
-              </div>
+              {paymentMethod === "Ví MoMo" && (
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Số điện thoại ví MoMo</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyValue("0909888630", "SĐT ví MoMo")
+                      }
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/35 font-mono font-bold text-fuchsia-200 transition-colors"
+                    >
+                      <span>0909 888 630</span>
+                      <Copy className="w-3 h-3 text-fuchsia-300" />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Tên chủ ví nhận</span>
+                    <span className="font-semibold text-slate-100">
+                      NGUYEN HOANG VU (DEMO)
+                    </span>
+                  </div>
+                  <div className="pt-1 space-y-1.5">
+                    <label
+                      htmlFor="momo-wallet-phone"
+                      className="block text-[11px] font-semibold text-fuchsia-300"
+                    >
+                      SĐT Ví MoMo của bạn (nhập để đối soát nhanh — Demo)
+                    </label>
+                    <input
+                      id="momo-wallet-phone"
+                      type="tel"
+                      value={momoSenderPhone}
+                      onChange={(e) => setMomoSenderPhone(e.target.value)}
+                      disabled={submitting}
+                      placeholder="VD: 0912345678"
+                      className="w-full px-3 py-2 rounded-lg bg-surface border border-fuchsia-500/30 focus:border-fuchsia-400 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500"
+                    />
+                  </div>
+                </div>
+              )}
 
-              <div className="pt-2.5 border-t border-slate-800 flex items-baseline justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Tổng tiền thanh toán
-                </span>
-                <span className="font-mono text-2xl font-extrabold text-amber-300">
-                  {formatVnd(selectedPackage.priceVnd)}
-                </span>
+              {paymentMethod === "VNPay" && (
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Đơn vị thụ hưởng</span>
+                    <span className="font-semibold text-slate-100">
+                      GEOSURVIVOR PAY (VNPAY)
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Mã giao dịch VNPay</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyValue(vnpayTxnRef, "mã giao dịch VNPay")
+                      }
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 font-mono font-bold text-amber-200 transition-colors"
+                    >
+                      <span>{vnpayTxnRef}</span>
+                      <Copy className="w-3 h-3 text-amber-300" />
+                    </button>
+                  </div>
+                  <div className="pt-1 space-y-1.5">
+                    <p className="text-[11px] font-semibold text-amber-300">
+                      Chọn ngân hàng liên kết VNPay (Demo)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {VNPAY_DEMO_BANKS.map((bank) => {
+                        const active = vnpayBank === bank;
+                        return (
+                          <button
+                            key={bank}
+                            type="button"
+                            onClick={() => setVnpayBank(bank)}
+                            className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors ${
+                              active
+                                ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                                : "bg-surface border-slate-700 text-slate-400 hover:text-slate-200"
+                            }`}
+                          >
+                            {bank}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Common Transfer Content & Amount */}
+              <div className="pt-2.5 border-t border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-400">
+                    {paymentMethod === "Ví MoMo"
+                      ? "Lời nhắn chuyển ví"
+                      : "Nội dung chuyển khoản"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyValue(transferCode, "nội dung chuyển khoản")
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-panel hover:bg-slate-800 border border-slate-700 font-mono font-bold text-cyan-300 transition-colors"
+                  >
+                    <span>{transferCode}</span>
+                    <Copy className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-400">Tài khoản nhận Gem</span>
+                  <span className="text-slate-200 truncate max-w-[180px]">
+                    {profile?.email ?? user?.email ?? "—"}
+                  </span>
+                </div>
+
+                <div className="pt-2 border-t border-slate-800 flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Tổng tiền thanh toán
+                  </span>
+                  <span className="font-mono text-2xl font-extrabold text-amber-300">
+                    {formatVnd(selectedPackage.priceVnd)}
+                  </span>
+                </div>
               </div>
             </div>
 

@@ -7,7 +7,15 @@ import {
   type Timestamp,
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/models/firebase";
-import type { UserProfile, UserRole, UserStatus } from "@/models/types";
+import {
+  parseModuleId,
+  parseSkinId,
+  type PlayerSkinId,
+  type UserProfile,
+  type UserRole,
+  type UserStatus,
+  type WeaponModuleId,
+} from "@/models/types";
 
 function timestampToIso(value: unknown): string {
   if (!value) return new Date(0).toISOString();
@@ -78,6 +86,10 @@ export async function listAllUsers(): Promise<UserProfile[]> {
       ownedItems: Array.isArray(data.ownedItems)
         ? data.ownedItems.filter((v): v is string => typeof v === "string")
         : [],
+      equippedSkin: parseSkinId(data.equippedSkin),
+      equippedModule: parseModuleId(data.equippedModule),
+      xpBoostUntil:
+        typeof data.xpBoostUntil === "string" ? data.xpBoostUntil : null,
       upgrades: parseUpgrades(data.upgrades),
       createdAt: timestampToIso(data.createdAt),
     };
@@ -104,6 +116,33 @@ export async function updateOwnProfile(
     fullName: data.fullName.trim(),
     phone: data.phone.trim(),
   });
+}
+
+export async function updateUserLoadout(
+  uid: string,
+  updates: {
+    equippedSkin?: PlayerSkinId;
+    equippedModule?: WeaponModuleId;
+  }
+): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) {
+    throw new Error("Firebase chưa được cấu hình.");
+  }
+
+  const payload: Partial<{
+    equippedSkin: PlayerSkinId;
+    equippedModule: WeaponModuleId;
+  }> = {};
+  if (updates.equippedSkin !== undefined) {
+    payload.equippedSkin = updates.equippedSkin;
+  }
+  if (updates.equippedModule !== undefined) {
+    payload.equippedModule = updates.equippedModule;
+  }
+  if (Object.keys(payload).length === 0) return;
+
+  await updateDoc(doc(db, "users", uid), payload);
 }
 
 export async function updateUserRoleAndStatus(

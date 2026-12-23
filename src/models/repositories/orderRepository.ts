@@ -15,8 +15,11 @@ import {
 import { getFirebaseDb } from "@/models/firebase";
 import {
   isConsumableItem,
+  isXpBoostItem,
   parseGoldGrantFromItem,
   priceVndToGems,
+  resolveModuleIdFromItem,
+  resolveSkinIdFromItem,
   type OrderItemEntry,
   type OrderRecord,
   type OrderStatus,
@@ -179,6 +182,9 @@ export async function instantPurchaseItemWithGems(
   const gemCost = priceVndToGems(item.price);
   const consumable = isConsumableItem(item.category);
   const goldGrant = parseGoldGrantFromItem(item.title, item.category);
+  const unlockedSkin = resolveSkinIdFromItem(item);
+  const unlockedModule = resolveModuleIdFromItem(item);
+  const grantsXpBoost = isXpBoostItem(item);
 
   try {
     const userRef = doc(db, "users", userId);
@@ -212,11 +218,34 @@ export async function instantPurchaseItemWithGems(
           ? [...currentOwned, item.id]
           : currentOwned;
 
-      tx.update(userRef, {
+      const updatePayload: Record<string, unknown> = {
         gems: remainingGems,
         gold: newGold,
         ownedItems: nextOwned,
-      });
+      };
+
+      // Auto-equip newly purchased Skin / Weapon Module & activate 7-day 2x XP card!
+      if (unlockedSkin) {
+        updatePayload.equippedSkin = unlockedSkin;
+      }
+      if (unlockedModule) {
+        updatePayload.equippedModule = unlockedModule;
+      }
+      if (grantsXpBoost) {
+        const currentUntilMs =
+          typeof data.xpBoostUntil === "string"
+            ? Date.parse(data.xpBoostUntil)
+            : 0;
+        const baseMs = Math.max(
+          Date.now(),
+          Number.isNaN(currentUntilMs) ? 0 : currentUntilMs
+        );
+        updatePayload.xpBoostUntil = new Date(
+          baseMs + 7 * 24 * 60 * 60 * 1000
+        ).toISOString();
+      }
+
+      tx.update(userRef, updatePayload);
 
       return { remainingGems, newGold, nextOwned };
     });

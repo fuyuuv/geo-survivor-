@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Coins,
@@ -9,13 +9,16 @@ import {
   Heart,
   Home,
   Magnet,
+  PackageCheck,
   Play,
+  Radio,
   RotateCcw,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   UserCheck,
   UserX,
+  Zap,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { GameCanvas, type GameCanvasHandle } from "@/components/GameCanvas";
@@ -23,15 +26,26 @@ import { GameHUD } from "@/components/GameHUD";
 import { GameOverModal, type SaveRunStatus } from "@/components/GameOverModal";
 import { LevelUpModal } from "@/components/LevelUpModal";
 import { GameController } from "@/controllers/gameController";
+import { fetchPublishedItems } from "@/models/repositories/itemRepository";
 import { submitGameRunClient } from "@/models/repositories/leaderboardRepository";
+import { updateUserLoadout } from "@/models/repositories/userRepository";
 import {
   DIFFICULTY_CONFIGS,
   DIFFICULTY_LIST,
+  isXpBoostActive,
+  MODULE_CATALOG,
+  resolveModuleIdFromItem,
+  resolveSkinIdFromItem,
+  SKIN_CATALOG,
   type DifficultyId,
   type GameHudSnapshot,
   type GameRunSummary,
   type MetaBonuses,
+  type PlayerLoadout,
+  type PlayerSkinId,
+  type StoreItem,
   type UpgradeOption,
+  type WeaponModuleId,
 } from "@/models/types";
 
 const INITIAL_HUD: GameHudSnapshot = {
@@ -66,6 +80,9 @@ const INITIAL_HUD: GameHudSnapshot = {
   secretRelicCount: 0,
   bannerMessage: null,
   bannerTone: null,
+  equippedSkin: "default",
+  equippedModule: "none",
+  xpBoostActive: false,
 };
 
 function formatPctBonus(multiplier: number): string {
@@ -92,9 +109,86 @@ export default function PlayPage() {
   const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
   const [selectedDifficulty, setSelectedDifficulty] =
     useState<DifficultyId>("normal");
+  const [catalogItems, setCatalogItems] = useState<StoreItem[]>([]);
+  const [selectedSkin, setSelectedSkin] = useState<PlayerSkinId>("default");
+  const [selectedModule, setSelectedModule] = useState<WeaponModuleId>("none");
   const [upgradeOptions, setUpgradeOptions] = useState<UpgradeOption[]>([]);
   const [runSummary, setRunSummary] = useState<GameRunSummary | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveRunStatus>({ state: "idle" });
+
+  useEffect(() => {
+    let active = true;
+    if (!firebaseReady || !user) return;
+    fetchPublishedItems()
+      .then((items) => {
+        if (active) setCatalogItems(items);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, [firebaseReady, user]);
+
+  const ownedSkins = useMemo(() => {
+    const set = new Set<PlayerSkinId>(["default"]);
+    const owned = new Set(profile?.ownedItems ?? []);
+    for (const item of catalogItems) {
+      if (!owned.has(item.id)) continue;
+      const skin = resolveSkinIdFromItem(item);
+      if (skin) set.add(skin);
+    }
+    return set;
+  }, [catalogItems, profile?.ownedItems]);
+
+  const ownedModules = useMemo(() => {
+    const set = new Set<WeaponModuleId>(["none"]);
+    const owned = new Set(profile?.ownedItems ?? []);
+    for (const item of catalogItems) {
+      if (!owned.has(item.id)) continue;
+      const mod = resolveModuleIdFromItem(item);
+      if (mod) set.add(mod);
+    }
+    return set;
+  }, [catalogItems, profile?.ownedItems]);
+
+  const xpBoostOn = isXpBoostActive(profile?.xpBoostUntil);
+
+  // Sync saved profile loadout into local selector state
+  useEffect(() => {
+    if (profile) {
+      setSelectedSkin(profile.equippedSkin ?? "default");
+      setSelectedModule(profile.equippedModule ?? "none");
+    } else {
+      setSelectedSkin("default");
+      setSelectedModule("none");
+    }
+  }, [profile]);
+
+  const handleSelectSkin = useCallback(
+    (skin: PlayerSkinId) => {
+      setSelectedSkin(skin);
+      if (user && firebaseReady) {
+        void updateUserLoadout(user.uid, { equippedSkin: skin })
+          .then(() => refreshProfile())
+          .catch(() => {});
+      }
+    },
+    [user, firebaseReady, refreshProfile]
+  );
+
+  const handleToggleModule = useCallback(
+    (mod: WeaponModuleId) => {
+      setSelectedModule(mod);
+      if (user && firebaseReady) {
+        void updateUserLoadout(user.uid, { equippedModule: mod })
+          .then(() => refreshProfile())
+          .catch(() => {});
+      }
+    },
+    [user, firebaseReady, refreshProfile]
+  );
 
   // Keep latest auth refs so GameController callbacks never capture stale closures
   const authRef = useRef({
@@ -209,8 +303,19 @@ export default function PlayPage() {
     setUpgradeOptions([]);
     setSaveStatus({ state: "idle" });
     const bonuses: MetaBonuses = authRef.current.metaBonuses;
-    controller.start(bonuses, selectedDifficulty);
-  }, [selectedDifficulty]);
+    const effectiveSkin: PlayerSkinId = ownedSkins.has(selectedSkin)
+      ? selectedSkin
+      : "default";
+    const effectiveModule: WeaponModuleId = ownedModules.has(selectedModule)
+      ? selectedModule
+      : "none";
+    const loadout: PlayerLoadout = {
+      skin: effectiveSkin,
+      module: effectiveModule,
+      xpMultiplier: xpBoostOn ? 2 : 1,
+    };
+    controller.start(bonuses, selectedDifficulty, loadout);
+  }, [selectedDifficulty, selectedSkin, selectedModule, ownedSkins, ownedModules, xpBoostOn]);
 
   const handleSelectUpgrade = useCallback((option: UpgradeOption) => {
     setUpgradeOptions([]);
@@ -377,6 +482,89 @@ export default function PlayPage() {
                 vào không gian kín (thắng nhận Cổ Vật Ẩn, thua bị đẩy ra còn 30% HP).
               </p>
             </div>
+
+            {/* Loadout / Equipped Gem Items Quick Bar */}
+            {user && firebaseReady && (
+              <div className="mb-5 rounded-xl border border-slate-800 bg-slate-950/75 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    <PackageCheck className="h-4 w-4 text-fuchsia-400" />
+                    Kho trang bị (Vật phẩm GeoGem)
+                  </div>
+                  <Link
+                    href="/profile"
+                    className="text-xs font-medium text-cyan-400 hover:text-cyan-300 transition"
+                  >
+                    Mở Kho đồ →
+                  </Link>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {SKIN_CATALOG.filter((s) => ownedSkins.has(s.id)).map((s) => {
+                    const active = selectedSkin === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => handleSelectSkin(s.id)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                          active
+                            ? "border-cyan-400 bg-cyan-500/15 text-cyan-200"
+                            : "border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                        }`}
+                      >
+                        Skin: {s.shortLabel}
+                      </button>
+                    );
+                  })}
+
+                  {MODULE_CATALOG.filter((m) => ownedModules.has(m.id)).map(
+                    (m) => {
+                      const active = selectedModule === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            handleToggleModule(active ? "none" : m.id)
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                            active
+                              ? m.accentBadge
+                              : "border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                          }`}
+                        >
+                          <Radio className="h-3.5 w-3.5" />
+                          <span>
+                            {m.shortLabel}: {active ? "BẬT" : "TẮT"}
+                          </span>
+                        </button>
+                      );
+                    }
+                  )}
+
+                  {xpBoostOn && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-bold text-emerald-300">
+                      <Zap className="h-3.5 w-3.5" />
+                      <span>2× XP Đang bật</span>
+                    </span>
+                  )}
+
+                  {ownedSkins.size === 1 && ownedModules.size === 1 && !xpBoostOn && (
+                    <span className="text-[11px] text-slate-500">
+                      Chưa sở hữu Skin hoặc Mô-đun vũ khí — mở khóa tại{" "}
+                      <Link
+                        href="/explore"
+                        className="text-fuchsia-300 underline underline-offset-2"
+                      >
+                        Cửa hàng Gem
+                      </Link>
+                      .
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Active Meta-Upgrades from Shop */}
             <div className="mb-6 rounded-xl border border-slate-800 bg-slate-950/75 p-4">

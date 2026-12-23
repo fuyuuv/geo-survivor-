@@ -5,6 +5,183 @@
 export type UserRole = "admin" | "user" | "customer";
 export type UserStatus = "active" | "locked";
 
+export type PlayerSkinId =
+  | "default"
+  | "neon_prism"
+  | "solar_hexagon"
+  | "void_star"
+  | "crimson_vortex"
+  | "frost_crystal";
+
+export type WeaponModuleId =
+  | "none"
+  | "hyper_nova"
+  | "plasma_rail"
+  | "phantom_orbit"
+  | "storm_conduit";
+
+export interface SkinCatalogEntry {
+  id: PlayerSkinId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  accentBorder: string;
+  accentText: string;
+}
+
+export interface ModuleCatalogEntry {
+  id: Exclude<WeaponModuleId, "none">;
+  name: string;
+  shortLabel: string;
+  description: string;
+  accentBorder: string;
+  accentBadge: string;
+  accentButton: string;
+}
+
+export const SKIN_CATALOG: SkinCatalogEntry[] = [
+  {
+    id: "default",
+    name: "Lõi Mặc Định",
+    shortLabel: "Mặc định",
+    description: "Lõi tròn phát sáng xanh cyan nguyên bản của GeoSurvivor.",
+    accentBorder: "border-cyan-500/45",
+    accentText: "text-cyan-300",
+  },
+  {
+    id: "neon_prism",
+    name: "Skin Core: Neon Prism",
+    shortLabel: "Neon Prism",
+    description:
+      "Hình thoi phát sáng xanh ngọc với khung xoay nét đứt và vệt di chuyển neon.",
+    accentBorder: "border-emerald-400/50",
+    accentText: "text-emerald-300",
+  },
+  {
+    id: "solar_hexagon",
+    name: "Skin Core: Solar Hexagon",
+    shortLabel: "Solar Hexagon",
+    description:
+      "Lục giác xoay ánh vàng hổ phách phát hào quang mặt trời và vệt sáng vàng.",
+    accentBorder: "border-amber-400/50",
+    accentText: "text-amber-300",
+  },
+  {
+    id: "void_star",
+    name: "Skin Core: Void Star",
+    shortLabel: "Void Star",
+    description:
+      "Ngôi sao 8 cánh tím hư không với tâm hố đen và vệt sao chuyển động huyền bí.",
+    accentBorder: "border-purple-400/55",
+    accentText: "text-purple-300",
+  },
+  {
+    id: "crimson_vortex",
+    name: "Skin Core: Crimson Vortex",
+    shortLabel: "Crimson Vortex",
+    description:
+      "Song tam giác xoay ngược chiều sắc đỏ rực cùng vòng năng lượng lốc lửa.",
+    accentBorder: "border-rose-400/55",
+    accentText: "text-rose-300",
+  },
+  {
+    id: "frost_crystal",
+    name: "Skin Core: Frost Crystal",
+    shortLabel: "Frost Crystal",
+    description:
+      "Tinh thể băng tuyết 6 cạnh xanh băng giá tỏa ánh sáng pha lê khi di chuyển.",
+    accentBorder: "border-sky-300/55",
+    accentText: "text-sky-200",
+  },
+];
+
+export const MODULE_CATALOG: ModuleCatalogEntry[] = [
+  {
+    id: "hyper_nova",
+    name: "Mô-đun Vũ Khí: Hyper Nova",
+    shortLabel: "Hyper Nova",
+    description:
+      "Mở sẵn Sóng Nova Lv.1 từ đầu trận, +35% bán kính, +30% lực đẩy lùi và hiệu ứng vòng sáng kép.",
+    accentBorder: "border-rose-500/50",
+    accentBadge: "border-rose-500/45 bg-rose-950/80 text-rose-200",
+    accentButton: "bg-rose-500 hover:bg-rose-400 text-slate-950",
+  },
+  {
+    id: "plasma_rail",
+    name: "Mô-đun Vũ Khí: Plasma Rail",
+    shortLabel: "Plasma Rail",
+    description:
+      "Cường hóa Tia Xung: +1 tia bắn mỗi loạt, +1 xuyên mục tiêu, +25% tốc độ đạn và tia plasma xanh lục.",
+    accentBorder: "border-lime-400/50",
+    accentBadge: "border-lime-500/45 bg-lime-950/80 text-lime-200",
+    accentButton: "bg-lime-400 hover:bg-lime-300 text-slate-950",
+  },
+  {
+    id: "phantom_orbit",
+    name: "Mô-đun Vũ Khí: Phantom Orbit",
+    shortLabel: "Phantom Orbit",
+    description:
+      "Mở sẵn Lưỡi Xoay Quỹ Đạo Lv.1, +1 lưỡi dao ảo ảnh ở mọi cấp, +25% tốc độ xoay và lưỡi dao tím.",
+    accentBorder: "border-violet-400/50",
+    accentBadge: "border-violet-500/45 bg-violet-950/80 text-violet-200",
+    accentButton: "bg-violet-400 hover:bg-violet-300 text-slate-950",
+  },
+  {
+    id: "storm_conduit",
+    name: "Mô-đun Vũ Khí: Storm Conduit",
+    shortLabel: "Storm Conduit",
+    description:
+      "Mở sẵn Tia Sét Liên Hoàn Lv.1, +2 lần nhảy sét mỗi phát, +20% tầm lan và tia sét bão vàng rực.",
+    accentBorder: "border-amber-400/50",
+    accentBadge: "border-amber-500/45 bg-amber-950/80 text-amber-200",
+    accentButton: "bg-amber-400 hover:bg-amber-300 text-slate-950",
+  },
+];
+
+export function parseSkinId(raw: unknown): PlayerSkinId {
+  if (
+    raw === "neon_prism" ||
+    raw === "solar_hexagon" ||
+    raw === "void_star" ||
+    raw === "crimson_vortex" ||
+    raw === "frost_crystal"
+  ) {
+    return raw;
+  }
+  return "default";
+}
+
+export function parseModuleId(raw: unknown): WeaponModuleId {
+  if (
+    raw === "hyper_nova" ||
+    raw === "plasma_rail" ||
+    raw === "phantom_orbit" ||
+    raw === "storm_conduit"
+  ) {
+    return raw;
+  }
+  return "none";
+}
+
+export function getModuleMeta(
+  id: WeaponModuleId
+): ModuleCatalogEntry | undefined {
+  if (id === "none") return undefined;
+  return MODULE_CATALOG.find((m) => m.id === id);
+}
+
+export interface PlayerLoadout {
+  skin: PlayerSkinId;
+  module: WeaponModuleId;
+  xpMultiplier: number;
+}
+
+export const DEFAULT_PLAYER_LOADOUT: PlayerLoadout = {
+  skin: "default",
+  module: "none",
+  xpMultiplier: 1,
+};
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -15,6 +192,9 @@ export interface UserProfile {
   gold: number;
   gems: number;
   ownedItems: string[];
+  equippedSkin: PlayerSkinId;
+  equippedModule: WeaponModuleId;
+  xpBoostUntil?: string | null;
   upgrades: Record<string, number>;
   createdAt: string;
 }
@@ -87,6 +267,58 @@ export function parseGoldGrantFromItem(
   return 500;
 }
 
+export function resolveSkinIdFromItem(
+  item: Pick<StoreItem, "title" | "category">
+): PlayerSkinId | null {
+  if (item.category !== "Skin Hình Học") return null;
+  const lower = item.title.toLowerCase();
+  if (lower.includes("solar") || lower.includes("hexagon")) {
+    return "solar_hexagon";
+  }
+  if (lower.includes("void") || lower.includes("star")) {
+    return "void_star";
+  }
+  if (lower.includes("crimson") || lower.includes("vortex")) {
+    return "crimson_vortex";
+  }
+  if (lower.includes("frost") || lower.includes("crystal")) {
+    return "frost_crystal";
+  }
+  return "neon_prism";
+}
+
+export function resolveModuleIdFromItem(
+  item: Pick<StoreItem, "title" | "category">
+): WeaponModuleId | null {
+  if (item.category !== "Vũ Khí Đặc Biệt") return null;
+  const lower = item.title.toLowerCase();
+  if (lower.includes("plasma") || lower.includes("rail")) {
+    return "plasma_rail";
+  }
+  if (lower.includes("phantom") || lower.includes("orbit")) {
+    return "phantom_orbit";
+  }
+  if (lower.includes("storm") || lower.includes("conduit")) {
+    return "storm_conduit";
+  }
+  return "hyper_nova";
+}
+
+export function isXpBoostItem(
+  item: Pick<StoreItem, "title" | "category">
+): boolean {
+  return (
+    item.category === "Thẻ Tăng Sức Mạnh" ||
+    item.title.toLowerCase().includes("xp")
+  );
+}
+
+export function isXpBoostActive(xpBoostUntil?: string | null): boolean {
+  if (!xpBoostUntil) return false;
+  const ms = Date.parse(xpBoostUntil);
+  return !Number.isNaN(ms) && ms > Date.now();
+}
+
 // ============================================================================
 // Store Items (Collection: items)
 // ============================================================================
@@ -156,10 +388,64 @@ export const DEFAULT_STORE_ITEMS_SEED: StoreItemInput[] = [
     isPublished: true,
   },
   {
+    title: "Skin Core: Void Star",
+    description:
+      "Ngôi sao 8 cánh tím hư không với tâm hố đen vũ trụ và vệt sao chuyển động huyền bí độc bản.",
+    price: 89000,
+    category: "Skin Hình Học",
+    imageUrl: "",
+    isPublished: true,
+  },
+  {
+    title: "Skin Core: Crimson Vortex",
+    description:
+      "Song tam giác xoay ngược chiều sắc đỏ rực cùng hào quang lốc lửa và vệt tam giác sắc bén.",
+    price: 99000,
+    category: "Skin Hình Học",
+    imageUrl: "",
+    isPublished: true,
+  },
+  {
+    title: "Skin Core: Frost Crystal",
+    description:
+      "Tinh thể băng tuyết 6 cạnh xanh băng giá tỏa ánh sáng pha lê lạnh khi lướt giữa đàn quái.",
+    price: 79000,
+    category: "Skin Hình Học",
+    imageUrl: "",
+    isPublished: true,
+  },
+  {
     title: "Mô-đun Vũ Khí: Hyper Nova",
     description:
-      "Gói hiệu ứng nâng cấp Sóng Xung Kích mở rộng bán kính đẩy lùi và tạo hiệu ứng vòng sáng kép.",
+      "Mở sẵn Sóng Xung Kích Nova Lv.1 từ đầu trận, mở rộng +35% bán kính, +30% đẩy lùi và hiệu ứng vòng sáng kép.",
     price: 79000,
+    category: "Vũ Khí Đặc Biệt",
+    imageUrl: "",
+    isPublished: true,
+  },
+  {
+    title: "Mô-đun Vũ Khí: Plasma Rail",
+    description:
+      "Cường hóa Tia Xung Năng Lượng: +1 tia mỗi loạt bắn, +1 xuyên mục tiêu, +25% tốc độ đạn và hiệu ứng plasma xanh lục.",
+    price: 89000,
+    category: "Vũ Khí Đặc Biệt",
+    imageUrl: "",
+    isPublished: true,
+  },
+  {
+    title: "Mô-đun Vũ Khí: Phantom Orbit",
+    description:
+      "Mở sẵn Lưỡi Xoay Quỹ Đạo Lv.1 ngay đầu trận, +1 lưỡi dao ảo ảnh ở mọi cấp, +25% tốc độ quay sắc tím.",
+    price: 85000,
+    category: "Vũ Khí Đặc Biệt",
+    imageUrl: "",
+    isPublished: true,
+  },
+  {
+    title: "Mô-đun Vũ Khí: Storm Conduit",
+    description:
+      "Mở sẵn Tia Sét Liên Hoàn Lv.1 ngay đầu trận, +2 lần nhảy sét mỗi phát, +20% tầm lan và sét bão vàng rực.",
+    price: 95000,
     category: "Vũ Khí Đặc Biệt",
     imageUrl: "",
     isPublished: true,
@@ -529,6 +815,9 @@ export interface GameHudSnapshot {
   portalTimeLeft: number;
   nextPortalInSeconds: number;
   secretRelicCount: number;
+  equippedSkin: PlayerSkinId;
+  equippedModule: WeaponModuleId;
+  xpBoostActive: boolean;
   bannerMessage: string | null;
   bannerTone: HudBannerTone | null;
 }
