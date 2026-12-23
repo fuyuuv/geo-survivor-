@@ -89,7 +89,11 @@ export default function RegisterPage() {
         return;
       }
 
-      toast.success("Đăng ký tài khoản thành công!");
+      toast.success(
+        res.verificationSent
+          ? "Đăng ký thành công! Đã gửi thư xác minh về hộp thư email của bạn."
+          : "Đăng ký tài khoản thành công!"
+      );
       router.push("/");
     } catch (err) {
       const fallback =

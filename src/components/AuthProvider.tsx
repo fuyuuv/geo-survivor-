@@ -11,6 +11,7 @@ import React, {
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -42,6 +43,7 @@ import {
 export interface AuthUserRef {
   uid: string;
   email: string;
+  emailVerified: boolean;
 }
 
 export interface AuthContextValue {
@@ -67,7 +69,8 @@ export interface AuthContextValue {
     email: string,
     password: string,
     fullName: string
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; verificationSent?: boolean; error?: string }>;
+  resendVerificationEmail: () => Promise<{ ok: boolean; error?: string }>;
   resetPassword: (email: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -267,6 +270,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser({
         uid: fbUser.uid,
         email: fbUser.email ?? "",
+        emailVerified: fbUser.emailVerified,
       });
 
       try {
@@ -320,6 +324,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser({
           uid: credential.user.uid,
           email: credential.user.email ?? email.trim(),
+          emailVerified: credential.user.emailVerified,
         });
         setProfile(loaded);
 
@@ -346,7 +351,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: string,
       password: string,
       fullName: string
-    ): Promise<{ ok: boolean; error?: string }> => {
+    ): Promise<{ ok: boolean; verificationSent?: boolean; error?: string }> => {
       const auth = getFirebaseAuth();
       const db = getFirebaseDb();
       if (!auth || !db) {
@@ -380,6 +385,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           createdAt: serverTimestamp(),
         });
 
+        let verificationSent = false;
+        try {
+          const continueUrl =
+            typeof window !== "undefined"
+              ? `${window.location.origin}/login`
+              : undefined;
+          await sendEmailVerification(
+            credential.user,
+            continueUrl ? { url: continueUrl } : undefined
+          );
+          verificationSent = true;
+        } catch (verifyErr) {
+          console.warn(
+            "[AuthProvider] Không thể gửi email xác minh tự động:",
+            verifyErr
+          );
+        }
+
         const nextProfile: UserProfile = {
           uid,
           email: email.trim(),
@@ -394,9 +417,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           createdAt: new Date().toISOString(),
         };
 
-        setUser({ uid, email: email.trim() });
+        setUser({
+          uid,
+          email: email.trim(),
+          emailVerified: credential.user.emailVerified,
+        });
         setProfile(nextProfile);
-        return { ok: true };
+        return { ok: true, verificationSent };
       } catch (err) {
         const code =
           typeof err === "object" && err !== null && "code" in err
@@ -409,6 +436,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  const resendVerificationEmail = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    const auth = getFirebaseAuth();
+    if (!auth || !auth.currentUser) {
+      return { ok: false, error: "Bạn chưa đăng nhập." };
+    }
+    try {
+      const continueUrl =
+        typeof window !== "undefined"
+          ? `${window.location.origin}/profile`
+          : undefined;
+      await sendEmailVerification(
+        auth.currentUser,
+        continueUrl ? { url: continueUrl } : undefined
+      );
+      return { ok: true };
+    } catch (err) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: string }).code ?? "")
+          : err instanceof Error
+            ? err.message
+            : "Không thể gửi lại email xác minh.";
+      return { ok: false, error: mapFirebaseAuthError(code) };
+    }
+  }, []);
 
   const resetPassword = useCallback(
     async (email: string): Promise<{ ok: boolean; error?: string }> => {
@@ -490,6 +546,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       firebaseReady,
       login,
       register,
+      resendVerificationEmail,
       resetPassword,
       logout,
       refreshProfile,
@@ -508,6 +565,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       firebaseReady,
       login,
       register,
+      resendVerificationEmail,
       resetPassword,
       logout,
       refreshProfile,
