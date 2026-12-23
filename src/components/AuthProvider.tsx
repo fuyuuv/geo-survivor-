@@ -9,217 +9,470 @@ import React, {
   useState,
 } from "react";
 import {
-  getSupabaseBrowserClient,
-  isSupabaseConfigured,
-} from "@/models/supabaseClient";
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  type User as FirebaseUser,
+} from "firebase/auth";
+import {
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  type Timestamp,
+} from "firebase/firestore";
+import {
+  getFirebaseAuth,
+  getFirebaseDb,
+  isFirebaseConfigured,
+} from "@/models/firebase";
 import {
   computeMetaBonuses,
   DEFAULT_SHOP_ITEMS,
+  upgradesMapToList,
   type MetaBonuses,
-  type Profile,
-  type ShopItem,
+  type UserProfile,
+  type UserRole,
+  type UserStatus,
   type UserUpgrade,
 } from "@/models/types";
-import {
-  getCurrentUser,
-  getProfileById,
-} from "@/models/repositories/authRepository";
-import {
-  fetchShopItems,
-  fetchUserUpgrades,
-} from "@/models/repositories/shopRepository";
-import { handleLogout } from "@/controllers/authController";
+
+export interface AuthUserRef {
+  uid: string;
+  email: string;
+}
 
 export interface AuthContextValue {
-  user: { id: string; email?: string } | null;
-  profile: Profile | null;
+  user: AuthUserRef | null;
+  profile: UserProfile | null;
+  role: UserRole | null;
+  status: UserStatus | null;
+  isLocked: boolean;
   upgrades: UserUpgrade[];
   metaBonuses: MetaBonuses;
   loading: boolean;
-  supabaseReady: boolean;
+  firebaseReady: boolean;
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{
+    ok: boolean;
+    role?: UserRole;
+    status?: UserStatus;
+    error?: string;
+  }>;
+  register: (
+    email: string,
+    password: string,
+    fullName: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   setLocalGold: (gold: number) => void;
-  signOut: () => Promise<void>;
+  setLocalGems: (gems: number) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function timestampToIso(value: unknown): string {
+  if (!value) return new Date().toISOString();
+  if (typeof value === "string") return value;
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "toDate" in value &&
+    typeof (value as Timestamp).toDate === "function"
+  ) {
+    return (value as Timestamp).toDate().toISOString();
+  }
+  return new Date().toISOString();
+}
+
+function parseRole(raw: unknown): UserRole {
+  if (raw === "admin" || raw === "user" || raw === "customer") {
+    return raw;
+  }
+  return "customer";
+}
+
+function parseStatus(raw: unknown): UserStatus {
+  if (raw === "locked") return "locked";
+  return "active";
+}
+
+function parseUpgrades(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const result: Record<string, number> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const num = Number(val);
+    if (!Number.isNaN(num) && num >= 0) {
+      result[key] = Math.floor(num);
+    }
+  }
+  return result;
+}
+
+function parseOwnedItems(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v): v is string => typeof v === "string");
+}
+
+function mapFirebaseAuthError(codeOrMessage: string): string {
+  const lower = codeOrMessage.toLowerCase();
+  if (
+    lower.includes("auth/invalid-credential") ||
+    lower.includes("auth/wrong-password") ||
+    lower.includes("auth/user-not-found")
+  ) {
+    return "Email hoặc mật khẩu không chính xác.";
+  }
+  if (lower.includes("auth/email-already-in-use")) {
+    return "Email này đã được đăng ký. Vui lòng đăng nhập hoặc chọn email khác.";
+  }
+  if (lower.includes("auth/invalid-email")) {
+    return "Địa chỉ email không hợp lệ.";
+  }
+  if (lower.includes("auth/weak-password")) {
+    return "Mật khẩu quá yếu. Vui lòng đặt mật khẩu mạnh hơn.";
+  }
+  if (lower.includes("auth/too-many-requests")) {
+    return "Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.";
+  }
+  if (lower.includes("auth/unauthorized-domain")) {
+    return "Tên miền chưa được cấp phép trong Firebase Authentication (Authorized domains).";
+  }
+  if (lower.includes("auth/network-request-failed")) {
+    return "Lỗi kết nối mạng tới Firebase. Vui lòng kiểm tra internet.";
+  }
+  return codeOrMessage;
+}
+
+async function fetchOrCreateUserDoc(
+  fbUser: FirebaseUser,
+  fallbackFullName?: string
+): Promise<UserProfile | null> {
+  const db = getFirebaseDb();
+  if (!db) return null;
+
+  const userRef = doc(db, "users", fbUser.uid);
+  const snap = await getDoc(userRef);
+
+  if (snap.exists()) {
+    const data = snap.data() as Record<string, unknown>;
+    return {
+      uid: fbUser.uid,
+      email: String(data.email ?? fbUser.email ?? ""),
+      fullName: String(
+        data.fullName ??
+          fbUser.displayName ??
+          (fbUser.email ? fbUser.email.split("@")[0] : "Người chơi")
+      ),
+      phone: typeof data.phone === "string" ? data.phone : "",
+      role: parseRole(data.role),
+      status: parseStatus(data.status),
+      gold: Number(data.gold ?? 0),
+      gems: Number(data.gems ?? 0),
+      ownedItems: parseOwnedItems(data.ownedItems),
+      upgrades: parseUpgrades(data.upgrades),
+      createdAt: timestampToIso(data.createdAt),
+    };
+  }
+
+  // Auto-sync missing user doc on first sign-in with safe customer defaults
+  const displayName =
+    fallbackFullName?.trim() ||
+    fbUser.displayName?.trim() ||
+    (fbUser.email ? fbUser.email.split("@")[0] : "Người chơi");
+
+  const newDoc = {
+    uid: fbUser.uid,
+    email: fbUser.email ?? "",
+    fullName: displayName,
+    phone: "",
+    role: "customer" as UserRole,
+    status: "active" as UserStatus,
+    gold: 0,
+    gems: 0,
+    ownedItems: [] as string[],
+    upgrades: {} as Record<string, number>,
+    createdAt: serverTimestamp(),
+  };
+
+  await setDoc(userRef, newDoc);
+
+  return {
+    uid: fbUser.uid,
+    email: newDoc.email,
+    fullName: displayName,
+    phone: "",
+    role: "customer",
+    status: "active",
+    gold: 0,
+    gems: 0,
+    ownedItems: [],
+    upgrades: {},
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const supabaseReady = isSupabaseConfigured();
+  const firebaseReady = isFirebaseConfigured();
 
-  const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [upgrades, setUpgrades] = useState<UserUpgrade[]>([]);
-  const [shopItems, setShopItems] = useState<ShopItem[]>(DEFAULT_SHOP_ITEMS);
-  const [loading, setLoading] = useState<boolean>(supabaseReady);
-
-  const loadUserDetails = useCallback(
-    async (userId: string) => {
-      try {
-        const [fetchedProfile, fetchedUpgrades, fetchedItems] =
-          await Promise.all([
-            getProfileById(userId),
-            fetchUserUpgrades(userId),
-            fetchShopItems().catch(() => DEFAULT_SHOP_ITEMS),
-          ]);
-
-        setProfile(fetchedProfile);
-        setUpgrades(fetchedUpgrades);
-        if (fetchedItems.length > 0) {
-          setShopItems(fetchedItems);
-        }
-      } catch (err) {
-        console.error("[AuthProvider] Không thể tải thông tin người chơi:", err);
-      }
-    },
-    []
-  );
+  const [user, setUser] = useState<AuthUserRef | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState<boolean>(firebaseReady);
 
   const refreshProfile = useCallback(async () => {
-    if (!supabaseReady) {
-      setUser(null);
-      setProfile(null);
-      setUpgrades([]);
+    const auth = getFirebaseAuth();
+    if (!firebaseReady || !auth || !auth.currentUser) {
+      return;
+    }
+    try {
+      const fetched = await fetchOrCreateUserDoc(auth.currentUser);
+      setProfile(fetched);
+    } catch (err) {
+      console.error("[AuthProvider] Không thể làm mới hồ sơ:", err);
+    }
+  }, [firebaseReady]);
+
+  useEffect(() => {
+    if (!firebaseReady) {
       setLoading(false);
       return;
     }
 
-    try {
-      const currentUser = await getCurrentUser();
-      setUser(currentUser);
-
-      if (currentUser) {
-        await loadUserDetails(currentUser.id);
-      } else {
-        setProfile(null);
-        setUpgrades([]);
-      }
-    } catch (err) {
-      console.error("[AuthProvider] Lỗi khi làm mới phiên đăng nhập:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [supabaseReady, loadUserDetails]);
-
-  useEffect(() => {
-    if (!supabaseReady) {
+    const auth = getFirebaseAuth();
+    if (!auth) {
       setLoading(false);
       return;
     }
 
     let isMounted = true;
-    const supabase = getSupabaseBrowserClient();
 
-    const init = async () => {
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!isMounted) return;
+
+      if (!fbUser) {
+        setUser(null);
+        setProfile(null);
+        setLoading(false);
+        return;
+      }
+
+      setUser({
+        uid: fbUser.uid,
+        email: fbUser.email ?? "",
+      });
+
       try {
-        const [currentUser, fetchedItems] = await Promise.all([
-          getCurrentUser(),
-          fetchShopItems().catch(() => DEFAULT_SHOP_ITEMS),
-        ]);
-
-        if (!isMounted) return;
-
-        if (fetchedItems.length > 0) {
-          setShopItems(fetchedItems);
-        }
-
-        setUser(currentUser);
-        if (currentUser) {
-          const [fetchedProfile, fetchedUpgrades] = await Promise.all([
-            getProfileById(currentUser.id),
-            fetchUserUpgrades(currentUser.id),
-          ]);
-          if (!isMounted) return;
-          setProfile(fetchedProfile);
-          setUpgrades(fetchedUpgrades);
-        } else {
-          setProfile(null);
-          setUpgrades([]);
+        const loadedProfile = await fetchOrCreateUserDoc(fbUser);
+        if (isMounted) {
+          setProfile(loadedProfile);
         }
       } catch (err) {
-        console.error("[AuthProvider] Lỗi khởi tạo xác thực:", err);
+        console.error("[AuthProvider] Lỗi đọc users/{uid}:", err);
+        if (isMounted) {
+          setProfile(null);
+        }
       } finally {
         if (isMounted) {
           setLoading(false);
         }
       }
-    };
-
-    void init();
-
-    if (!supabase) {
-      return () => {
-        isMounted = false;
-      };
-    }
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!isMounted) return;
-
-      const sessionUser = session?.user
-        ? { id: session.user.id, email: session.user.email }
-        : null;
-
-      setUser(sessionUser);
-
-      if (sessionUser) {
-        void loadUserDetails(sessionUser.id);
-      } else {
-        setProfile(null);
-        setUpgrades([]);
-      }
     });
 
     return () => {
       isMounted = false;
-      subscription.unsubscribe();
+      unsubscribe();
     };
-  }, [supabaseReady, loadUserDetails]);
+  }, [firebaseReady]);
+
+  const login = useCallback(
+    async (
+      email: string,
+      password: string
+    ): Promise<{
+      ok: boolean;
+      role?: UserRole;
+      status?: UserStatus;
+      error?: string;
+    }> => {
+      const auth = getFirebaseAuth();
+      if (!auth) {
+        return {
+          ok: false,
+          error: "Firebase chưa được cấu hình. Vui lòng thiết lập biến môi trường.",
+        };
+      }
+
+      try {
+        const credential = await signInWithEmailAndPassword(
+          auth,
+          email.trim(),
+          password
+        );
+        const loaded = await fetchOrCreateUserDoc(credential.user);
+        setUser({
+          uid: credential.user.uid,
+          email: credential.user.email ?? email.trim(),
+        });
+        setProfile(loaded);
+
+        return {
+          ok: true,
+          role: loaded?.role ?? "customer",
+          status: loaded?.status ?? "active",
+        };
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: string }).code ?? "")
+            : err instanceof Error
+              ? err.message
+              : "Đăng nhập thất bại.";
+        return { ok: false, error: mapFirebaseAuthError(code) };
+      }
+    },
+    []
+  );
+
+  const register = useCallback(
+    async (
+      email: string,
+      password: string,
+      fullName: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const auth = getFirebaseAuth();
+      const db = getFirebaseDb();
+      if (!auth || !db) {
+        return {
+          ok: false,
+          error: "Firebase chưa được cấu hình. Vui lòng thiết lập biến môi trường.",
+        };
+      }
+
+      try {
+        const credential = await createUserWithEmailAndPassword(
+          auth,
+          email.trim(),
+          password
+        );
+        const uid = credential.user.uid;
+        const cleanName = fullName.trim();
+
+        const userRef = doc(db, "users", uid);
+        await setDoc(userRef, {
+          uid,
+          email: email.trim(),
+          fullName: cleanName,
+          phone: "",
+          role: "customer",
+          status: "active",
+          gold: 0,
+          gems: 0,
+          ownedItems: [],
+          upgrades: {},
+          createdAt: serverTimestamp(),
+        });
+
+        const nextProfile: UserProfile = {
+          uid,
+          email: email.trim(),
+          fullName: cleanName,
+          phone: "",
+          role: "customer",
+          status: "active",
+          gold: 0,
+          gems: 0,
+          ownedItems: [],
+          upgrades: {},
+          createdAt: new Date().toISOString(),
+        };
+
+        setUser({ uid, email: email.trim() });
+        setProfile(nextProfile);
+        return { ok: true };
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: string }).code ?? "")
+            : err instanceof Error
+              ? err.message
+              : "Đăng ký thất bại.";
+        return { ok: false, error: mapFirebaseAuthError(code) };
+      }
+    },
+    []
+  );
+
+  const logout = useCallback(async () => {
+    const auth = getFirebaseAuth();
+    if (auth) {
+      await firebaseSignOut(auth);
+    }
+    setUser(null);
+    setProfile(null);
+  }, []);
 
   const setLocalGold = useCallback((gold: number) => {
     setProfile((prev) => (prev ? { ...prev, gold } : prev));
   }, []);
 
-  const signOut = useCallback(async () => {
-    await handleLogout();
-    setUser(null);
-    setProfile(null);
-    setUpgrades([]);
+  const setLocalGems = useCallback((gems: number) => {
+    setProfile((prev) => (prev ? { ...prev, gems } : prev));
   }, []);
 
-  const metaBonuses = useMemo<MetaBonuses>(
-    () =>
-      computeMetaBonuses(
-        shopItems.length > 0 ? shopItems : DEFAULT_SHOP_ITEMS,
-        upgrades
-      ),
-    [shopItems, upgrades]
+  const upgrades = useMemo<UserUpgrade[]>(
+    () => (profile ? upgradesMapToList(profile.uid, profile.upgrades) : []),
+    [profile]
   );
+
+  const metaBonuses = useMemo<MetaBonuses>(
+    () => computeMetaBonuses(DEFAULT_SHOP_ITEMS, upgrades),
+    [upgrades]
+  );
+
+  const role: UserRole | null = profile?.role ?? null;
+  const status: UserStatus | null = profile?.status ?? null;
+  const isLocked = status === "locked";
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       profile,
+      role,
+      status,
+      isLocked,
       upgrades,
       metaBonuses,
       loading,
-      supabaseReady,
+      firebaseReady,
+      login,
+      register,
+      logout,
       refreshProfile,
       setLocalGold,
-      signOut,
+      setLocalGems,
     }),
     [
       user,
       profile,
+      role,
+      status,
+      isLocked,
       upgrades,
       metaBonuses,
       loading,
-      supabaseReady,
+      firebaseReady,
+      login,
+      register,
+      logout,
       refreshProfile,
       setLocalGold,
-      signOut,
+      setLocalGems,
     ]
   );
 

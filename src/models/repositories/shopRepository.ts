@@ -1,120 +1,128 @@
-import { getSupabaseBrowserClient } from "@/models/supabaseClient";
+import { doc, runTransaction } from "firebase/firestore";
+import { getFirebaseDb } from "@/models/firebase";
 import {
+  calculateUpgradeCost,
   DEFAULT_SHOP_ITEMS,
   type PurchaseUpgradeResponse,
   type ShopItem,
-  type StatKey,
-  type UserUpgrade,
 } from "@/models/types";
 
-const VALID_STAT_KEYS = new Set<StatKey>([
-  "max_hp",
-  "damage_pct",
-  "move_speed_pct",
-  "magnet_pct",
-  "gold_pct",
-]);
-
-function isStatKey(value: unknown): value is StatKey {
-  return typeof value === "string" && VALID_STAT_KEYS.has(value as StatKey);
+function parseUpgradesMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const result: Record<string, number> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const num = Number(val);
+    if (!Number.isNaN(num) && num >= 0) {
+      result[key] = Math.floor(num);
+    }
+  }
+  return result;
 }
 
 export async function fetchShopItems(): Promise<ShopItem[]> {
-  const supabase = getSupabaseBrowserClient();
-  if (!supabase) {
-    return [...DEFAULT_SHOP_ITEMS];
-  }
-
-  const { data, error } = await supabase
-    .from("shop_items")
-    .select(
-      "id, name, description, stat_key, base_cost, cost_multiplier, max_level, bonus_per_level"
-    )
-    .order("base_cost", { ascending: true });
-
-  if (error || !data || data.length === 0) {
-    return [...DEFAULT_SHOP_ITEMS];
-  }
-
-  const parsed: ShopItem[] = [];
-  for (const row of data) {
-    if (!isStatKey(row.stat_key)) {
-      continue;
-    }
-    parsed.push({
-      id: String(row.id),
-      name: String(row.name),
-      description: String(row.description),
-      stat_key: row.stat_key,
-      base_cost: Number(row.base_cost),
-      cost_multiplier: Number(row.cost_multiplier),
-      max_level: Number(row.max_level),
-      bonus_per_level: Number(row.bonus_per_level),
-    });
-  }
-
-  return parsed.length > 0 ? parsed : [...DEFAULT_SHOP_ITEMS];
+  return [...DEFAULT_SHOP_ITEMS];
 }
 
-export async function fetchUserUpgrades(
-  userId: string
-): Promise<UserUpgrade[]> {
-  if (!userId) {
-    return [];
-  }
-
-  const supabase = getSupabaseBrowserClient();
-  if (!supabase) {
-    return [];
-  }
-
-  const { data, error } = await supabase
-    .from("user_upgrades")
-    .select("user_id, item_id, level")
-    .eq("user_id", userId);
-
-  if (error || !data) {
-    return [];
-  }
-
-  return data.map((row) => ({
-    user_id: String(row.user_id),
-    item_id: String(row.item_id),
-    level: Number(row.level ?? 0),
-  }));
-}
-
-export async function purchaseUpgradeClient(
+export async function purchaseMetaUpgrade(
+  userId: string,
   itemId: string
 ): Promise<PurchaseUpgradeResponse> {
-  try {
-    const response = await fetch("/api/shop/purchase", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ itemId }),
-    });
-
-    const payload = (await response.json()) as Partial<PurchaseUpgradeResponse>;
-
-    if (!response.ok || !payload.ok) {
-      return {
-        ok: false,
-        error: payload.error ?? "Không thể mua nâng cấp. Vui lòng thử lại.",
-      };
-    }
-
-    return {
-      ok: true,
-      itemId: payload.itemId,
-      newLevel: payload.newLevel,
-      remainingGold: payload.remainingGold,
-    };
-  } catch {
+  const db = getFirebaseDb();
+  if (!db) {
     return {
       ok: false,
-      error: "Lỗi kết nối máy chủ khi thực hiện giao dịch nâng cấp.",
+      error: "Firebase chưa được cấu hình.",
+    };
+  }
+
+  if (!userId) {
+    return {
+      ok: false,
+      error: "Vui lòng đăng nhập để mua nâng cấp.",
+    };
+  }
+
+  const item = DEFAULT_SHOP_ITEMS.find((entry) => entry.id === itemId);
+  if (!item) {
+    return {
+      ok: false,
+      error: "Vật phẩm nâng cấp không tồn tại.",
+    };
+  }
+
+  try {
+    const userRef = doc(db, "users", userId);
+
+    const result = await runTransaction<PurchaseUpgradeResponse>(
+      db,
+      async (tx) => {
+        const snap = await tx.get(userRef);
+        if (!snap.exists()) {
+          return {
+            ok: false,
+            error: "Không tìm thấy hồ sơ người dùng.",
+          };
+        }
+
+        const data = snap.data() as Record<string, unknown>;
+        const currentGold = Math.max(0, Number(data.gold ?? 0));
+        const upgrades = parseUpgradesMap(data.upgrades);
+        const currentLevel = upgrades[item.id] ?? 0;
+
+        if (currentLevel >= item.max_level) {
+          return {
+            ok: false,
+            error: "Vật phẩm này đã đạt cấp độ tối đa.",
+          };
+        }
+
+        const cost = calculateUpgradeCost(item, currentLevel);
+        if (cost === null) {
+          return {
+            ok: false,
+            error: "Vật phẩm này đã đạt cấp độ tối đa.",
+          };
+        }
+
+        if (currentGold < cost) {
+          return {
+            ok: false,
+            error: `Không đủ vàng. Cần ${cost.toLocaleString("vi-VN")} vàng để nâng cấp.`,
+          };
+        }
+
+        const newLevel = currentLevel + 1;
+        const remainingGold = currentGold - cost;
+        const nextUpgrades: Record<string, number> = {
+          ...upgrades,
+          [item.id]: newLevel,
+        };
+
+        tx.update(userRef, {
+          gold: remainingGold,
+          upgrades: nextUpgrades,
+        });
+
+        return {
+          ok: true,
+          itemId: item.id,
+          newLevel,
+          remainingGold,
+        };
+      }
+    );
+
+    return result;
+  } catch (err) {
+    console.error("[shopRepository] Lỗi mua nâng cấp:", err);
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Không thể thực hiện giao dịch nâng cấp. Vui lòng thử lại.",
     };
   }
 }

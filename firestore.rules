@@ -1,0 +1,120 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Các hàm bổ trợ kiểm tra xác thực và phân quyền RBAC
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function userExists() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return userExists() && getUserData().status == 'active';
+    }
+
+    function getUserRole() {
+      return isActiveUser() ? getUserData().role : null;
+    }
+
+    function isAdmin() {
+      return getUserRole() == 'admin';
+    }
+
+    function isStaffOrAdmin() {
+      return getUserRole() == 'user' || getUserRole() == 'admin';
+    }
+
+    // 1. Quy tắc cho collection users (Document ID = uid)
+    match /users/{userId} {
+      // Người dùng được đọc dữ liệu của chính mình; Admin được đọc danh sách tất cả người dùng
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+
+      // Khi tự đăng ký tài khoản mới: bắt buộc role là 'customer' và status là 'active'
+      allow create: if isSignedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.uid == userId
+                    && request.resource.data.role == 'customer'
+                    && request.resource.data.status == 'active';
+
+      // - Người dùng tự sửa hồ sơ / vàng / nâng cấp / tiêu GeoGem mua đồ (không được đổi role/status, không tự tăng gems)
+      // - Nhân viên (user) được cộng GeoGem khi duyệt đơn nạp tiền (chỉ được sửa đúng trường gems)
+      // - Admin được toàn quyền cập nhật
+      allow update: if isSignedIn() && (
+        (
+          request.auth.uid == userId
+          && resource.data.status == 'active'
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.get('gems', 0) <= resource.data.get('gems', 0)
+        ) || (
+          isStaffOrAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gems'])
+        ) || isAdmin()
+      );
+
+      // Chỉ Admin mới có quyền xóa tài khoản khỏi Firestore
+      allow delete: if isAdmin();
+    }
+
+    // 2. Quy tắc cho collection items (Vật phẩm / Skin / Gói nâng cấp)
+    match /items/{itemId} {
+      allow read: if true;
+      allow create, update: if isStaffOrAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // 3. Quy tắc cho collection orders (Đơn nạp GeoGem & Hóa đơn mua vật phẩm tức thì)
+    match /orders/{orderId} {
+      allow read: if isSignedIn() && (
+        resource.data.customerId == request.auth.uid || isStaffOrAdmin()
+      );
+
+      // Khách hàng đang hoạt động được:
+      // - Tạo yêu cầu nạp tiền thật (status == 'pending')
+      // - Hoặc ghi hóa đơn mua vật phẩm tức thì bằng GeoGem (orderType == 'item_purchase' && status == 'completed')
+      allow create: if isActiveUser()
+                    && request.resource.data.customerId == request.auth.uid
+                    && (
+                      request.resource.data.status == 'pending'
+                      || (
+                        request.resource.data.get('orderType', '') == 'item_purchase'
+                        && request.resource.data.status == 'completed'
+                      )
+                    );
+
+      // Khách hàng được hủy đơn nạp khi còn pending; Nhân viên & Admin được cập nhật tiến độ xử lý
+      allow update: if isActiveUser() && (
+        (
+          resource.data.customerId == request.auth.uid
+          && resource.data.status == 'pending'
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.customerId == resource.data.customerId
+        ) || isStaffOrAdmin()
+      );
+
+      // Chỉ Admin được xóa đơn hàng khỏi hệ thống
+      allow delete: if isAdmin();
+    }
+
+    // 4. Quy tắc cho collection game_runs (Bảng xếp hạng GeoSurvivor)
+    match /game_runs/{runId} {
+      allow read: if true;
+
+      allow create: if isActiveUser()
+                    && request.resource.data.userId == request.auth.uid;
+
+      allow update, delete: if isAdmin();
+    }
+  }
+}

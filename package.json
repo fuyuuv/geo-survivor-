@@ -1,6 +1,6 @@
 {
   "name": "geo-survivor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -10,8 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.6.1",
-    "@supabase/supabase-js": "^2.49.1",
+    "firebase": "^11.4.0",
     "lucide-react": "^0.479.0",
     "next": "^15.2.4",
     "react": "^19.0.0",

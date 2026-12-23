@@ -3,11 +3,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
   ArrowUpRight,
   CheckCircle2,
   Coins,
-  CreditCard,
+  Compass,
   Gauge,
   Heart,
   Lock,
@@ -16,9 +15,9 @@ import {
   ShoppingBag,
   Sparkles,
   Swords,
-  X,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useToast } from "@/components/ToastProvider";
 import { fetchShopItems } from "@/models/repositories/shopRepository";
 import {
   buildShopViewItems,
@@ -30,11 +29,6 @@ import {
   type ShopItemWithLevel,
   type StatKey,
 } from "@/models/types";
-
-interface ToastState {
-  type: "success" | "error";
-  message: string;
-}
 
 interface StatVisualConfig {
   icon: React.ComponentType<{ className?: string }>;
@@ -96,21 +90,21 @@ export default function ShopPage() {
     profile,
     upgrades,
     metaBonuses,
-    supabaseReady,
+    firebaseReady,
     refreshProfile,
     setLocalGold,
   } = useAuth();
+  const toast = useToast();
 
   const [items, setItems] = useState<ShopItem[]>(DEFAULT_SHOP_ITEMS);
-  const [loadingItems, setLoadingItems] = useState<boolean>(supabaseReady);
+  const [loadingItems, setLoadingItems] = useState<boolean>(firebaseReady);
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
-  const [toast, setToast] = useState<ToastState | null>(null);
 
   useEffect(() => {
     let active = true;
 
     const load = async () => {
-      if (!supabaseReady) {
+      if (!firebaseReady) {
         setItems(DEFAULT_SHOP_ITEMS);
         setLoadingItems(false);
         return;
@@ -134,13 +128,7 @@ export default function ShopPage() {
     return () => {
       active = false;
     };
-  }, [supabaseReady]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [firebaseReady]);
 
   const viewItems = useMemo<ShopItemWithLevel[]>(
     () => buildShopViewItems(items, upgrades),
@@ -150,22 +138,21 @@ export default function ShopPage() {
   const currentGold = profile?.gold ?? 0;
 
   const onUpgradeClick = async (item: ShopItemWithLevel) => {
-    if (!user || !supabaseReady || item.is_maxed || purchasingId) return;
+    if (!user || !firebaseReady || item.is_maxed || purchasingId) return;
 
     setPurchasingId(item.id);
-    setToast(null);
     try {
       const result = await handlePurchaseUpgrade(
+        user.uid,
         item.id,
         currentGold,
         viewItems
       );
 
       if (!result.ok) {
-        setToast({
-          type: "error",
-          message: result.error ?? "Không thể nâng cấp vật phẩm. Vui lòng thử lại.",
-        });
+        toast.error(
+          result.error ?? "Không thể nâng cấp vật phẩm. Vui lòng thử lại."
+        );
         return;
       }
 
@@ -175,15 +162,11 @@ export default function ShopPage() {
 
       await refreshProfile();
 
-      setToast({
-        type: "success",
-        message: `Đã nâng cấp ${item.name} lên Cấp ${result.newLevel ?? item.current_level + 1}!`,
-      });
+      toast.success(
+        `Đã nâng cấp ${item.name} lên Cấp ${result.newLevel ?? item.current_level + 1}!`
+      );
     } catch {
-      setToast({
-        type: "error",
-        message: "Lỗi kết nối khi mua nâng cấp. Vui lòng thử lại.",
-      });
+      toast.error("Lỗi kết nối khi mua nâng cấp. Vui lòng thử lại.");
     } finally {
       setPurchasingId(null);
     }
@@ -191,33 +174,6 @@ export default function ShopPage() {
 
   return (
     <div className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          role="status"
-          className={`fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border px-4 py-3 shadow-2xl backdrop-blur-md flex items-start gap-3 ${
-            toast.type === "success"
-              ? "bg-emerald-950/90 border-emerald-500/40 text-emerald-200"
-              : "bg-rose-950/90 border-rose-500/40 text-rose-200"
-          }`}
-        >
-          {toast.type === "success" ? (
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-          ) : (
-            <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-          )}
-          <p className="text-sm font-medium flex-1">{toast.message}</p>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            aria-label="Đóng thông báo"
-            className="text-slate-400 hover:text-white"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {/* Header & Gold Balance Banner */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div className="space-y-1.5">
@@ -259,17 +215,17 @@ export default function ShopPage() {
                 Đang xem trước (Chế độ Khách)
               </p>
               <p className="text-xs text-slate-400">
-                {supabaseReady
+                {firebaseReady
                   ? "Đăng nhập để tích lũy Vàng và mua nâng cấp vĩnh viễn."
-                  : "Cấu hình Supabase (.env.local) để lưu Vàng & nâng cấp."}
+                  : "Cấu hình Firebase (.env.local) để lưu Vàng & nâng cấp."}
               </p>
             </div>
             <Link
-              href="/auth"
+              href="/login"
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition-colors shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>{supabaseReady ? "Đăng nhập" : "Cấu hình"}</span>
+              <span>{firebaseReady ? "Đăng nhập" : "Cấu hình"}</span>
             </Link>
           </div>
         )}
@@ -323,7 +279,7 @@ export default function ShopPage() {
             const isBuyingThis = purchasingId === item.id;
             const disabled =
               !user ||
-              !supabaseReady ||
+              !firebaseReady ||
               item.is_maxed ||
               !canAfford ||
               purchasingId !== null;
@@ -441,7 +397,7 @@ export default function ShopPage() {
                     className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
                       item.is_maxed
                         ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 cursor-default"
-                        : !user || !supabaseReady
+                        : !user || !firebaseReady
                           ? "bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed"
                           : canAfford
                             ? "bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-[0_0_16px_-6px_rgba(34,211,238,0.65)] disabled:opacity-60"
@@ -452,7 +408,7 @@ export default function ShopPage() {
                       <span>Đang mua...</span>
                     ) : item.is_maxed ? (
                       <span>Hoàn tất</span>
-                    ) : !user || !supabaseReady ? (
+                    ) : !user || !firebaseReady ? (
                       <>
                         <Lock className="w-3.5 h-3.5" />
                         <span>Cần đăng nhập</span>
@@ -473,44 +429,37 @@ export default function ShopPage() {
         </div>
       )}
 
-      {/* Phase 2 Roadmap Preview Card: Gold Top-up / Payment Gateway */}
+      {/* Storefront Banner: Explore Gold Packs & Skins */}
       <section
-        aria-label="Lộ trình Phase 2"
-        className="rounded-2xl bg-gradient-to-br from-surface via-surface to-slate-900 border border-dashed border-slate-700/90 p-6 sm:p-7"
+        aria-label="Cửa hàng Gói Vàng & Skin"
+        className="rounded-2xl bg-gradient-to-br from-surface via-surface to-slate-900 border border-cyan-500/30 p-6 sm:p-7"
       >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-purple-500/10 border border-purple-500/30 text-purple-300 text-xs font-mono font-semibold">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono font-semibold">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Phase 2 — Sắp ra mắt</span>
+              <span>Cửa hàng vật phẩm trực tuyến</span>
             </div>
 
             <h2 className="text-lg sm:text-xl font-bold text-slate-100 flex items-center gap-2">
-              <CreditCard className="w-5 h-5 text-cyan-400" />
-              <span>Nạp Vàng & Cổng Thanh Toán Trực Tuyến</span>
+              <Compass className="w-5 h-5 text-cyan-400" />
+              <span>Khám phá Cửa hàng Gói Vàng & Skin</span>
             </h2>
 
             <p className="text-sm text-slate-400 leading-relaxed">
-              Trong giai đoạn mở rộng tiếp theo, GeoSurvivor sẽ tích hợp cổng
-              thanh toán thử nghiệm{" "}
-              <span className="text-slate-200 font-medium">VNPay Sandbox</span>{" "}
-              và{" "}
-              <span className="text-slate-200 font-medium">Stripe Sandbox</span>{" "}
-              để hỗ trợ gói nạp Vàng, lịch sử giao dịch và mở khóa giao diện hình
-              học đặc biệt (Skins).
+              Đặt mua ngay các gói Vàng khởi đầu, Skin lõi hình học độc quyền,
+              mô-đun vũ khí đặc biệt và thẻ tăng sức mạnh để bứt phá trên bảng
+              xếp hạng GeoSurvivor.
             </p>
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0">
-            <div className="px-4 py-2.5 rounded-xl bg-obsidian/80 border border-slate-800 text-xs font-mono text-slate-400 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-cyan-400/60" />
-              <span>VNPay Sandbox</span>
-            </div>
-            <div className="px-4 py-2.5 rounded-xl bg-obsidian/80 border border-slate-800 text-xs font-mono text-slate-400 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-purple-400/60" />
-              <span>Stripe Sandbox</span>
-            </div>
-          </div>
+          <Link
+            href="/explore"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm shadow-[0_0_24px_-8px_rgba(34,211,238,0.75)] transition-colors shrink-0"
+          >
+            <span>Khám phá Cửa hàng Gói Vàng & Skin</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
         </div>
       </section>
     </div>

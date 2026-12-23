@@ -146,7 +146,7 @@ export function GameOverModal({
                 nâng cấp vĩnh viễn.
               </span>
               <Link
-                href="/auth"
+                href="/login"
                 className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-slate-950 transition hover:bg-amber-400"
               >
                 <LogIn className="h-3.5 w-3.5" />

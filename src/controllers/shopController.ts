@@ -1,4 +1,4 @@
-import { purchaseUpgradeClient } from "@/models/repositories/shopRepository";
+import { purchaseMetaUpgrade } from "@/models/repositories/shopRepository";
 import {
   calculateUpgradeCost,
   type PurchaseUpgradeResponse,
@@ -32,10 +32,18 @@ export function buildShopViewItems(
 }
 
 export async function handlePurchaseUpgrade(
+  userId: string,
   itemId: string,
   currentGold: number,
   items: ShopItemWithLevel[]
 ): Promise<PurchaseUpgradeResponse> {
+  if (!userId) {
+    return {
+      ok: false,
+      error: "Vui lòng đăng nhập để mua nâng cấp.",
+    };
+  }
+
   const target = items.find((item) => item.id === itemId);
 
   if (!target) {
@@ -55,9 +63,9 @@ export async function handlePurchaseUpgrade(
   if (currentGold < target.next_cost) {
     return {
       ok: false,
-      error: `Không đủ vàng. Cần ${target.next_cost} vàng để nâng cấp.`,
+      error: `Không đủ vàng. Cần ${target.next_cost.toLocaleString("vi-VN")} vàng để nâng cấp.`,
     };
   }
 
-  return purchaseUpgradeClient(itemId);
+  return purchaseMetaUpgrade(userId, itemId);
 }

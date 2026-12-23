@@ -1,110 +1,165 @@
-import { getSupabaseBrowserClient } from "@/models/supabaseClient";
+import {
+  addDoc,
+  collection,
+  doc,
+  getDocs,
+  runTransaction,
+  serverTimestamp,
+  type Timestamp,
+} from "firebase/firestore";
+import { getFirebaseDb } from "@/models/firebase";
 import type {
+  GameRun,
   GameRunSummary,
   LeaderboardEntry,
   LeaderboardSortBy,
   SubmitRunResponse,
 } from "@/models/types";
 
-interface JoinedProfile {
-  username?: string | null;
+function timestampToIso(value: unknown): string {
+  if (!value) return new Date(0).toISOString();
+  if (typeof value === "string") return value;
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "toDate" in value &&
+    typeof (value as Timestamp).toDate === "function"
+  ) {
+    return (value as Timestamp).toDate().toISOString();
+  }
+  return new Date(0).toISOString();
 }
 
-interface RawGameRunRow {
-  id: string;
-  user_id: string;
-  score: number;
-  survival_seconds: number;
-  kills: number;
-  level_reached: number;
-  played_at: string;
-  profiles: JoinedProfile | JoinedProfile[] | null;
-}
-
-function extractUsername(
-  profiles: JoinedProfile | JoinedProfile[] | null
-): string {
-  if (!profiles) {
-    return "Ẩn danh";
-  }
-  if (Array.isArray(profiles)) {
-    return profiles[0]?.username?.trim() || "Ẩn danh";
-  }
-  return profiles.username?.trim() || "Ẩn danh";
+function parseTimestampMs(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
 }
 
 export async function fetchLeaderboard(
   sortBy: LeaderboardSortBy,
-  limit = 50
+  limitCount = 50
 ): Promise<LeaderboardEntry[]> {
-  const supabase = getSupabaseBrowserClient();
-  if (!supabase) {
+  const db = getFirebaseDb();
+  if (!db) {
     return [];
   }
 
-  const safeLimit = Math.min(Math.max(Math.trunc(limit) || 50, 1), 100);
+  const safeLimit = Math.min(Math.max(Math.trunc(limitCount) || 50, 1), 100);
   const safeSort: LeaderboardSortBy =
     sortBy === "survival_seconds" ? "survival_seconds" : "score";
 
-  const { data, error } = await supabase
-    .from("game_runs")
-    .select(
-      "id, user_id, score, survival_seconds, kills, level_reached, played_at, profiles(username)"
-    )
-    .order(safeSort, { ascending: false })
-    .order("played_at", { ascending: true })
-    .limit(safeLimit);
+  const snapshot = await getDocs(collection(db, "game_runs"));
+  const rows = snapshot.docs.map((docSnap) => {
+    const data = docSnap.data() as Record<string, unknown>;
+    return {
+      id: docSnap.id,
+      user_id: String(data.userId ?? data.user_id ?? ""),
+      username: String(data.username ?? "Ẩn danh").trim() || "Ẩn danh",
+      score: Math.max(0, Number(data.score ?? 0)),
+      survival_seconds: Math.max(0, Number(data.survival_seconds ?? 0)),
+      kills: Math.max(0, Number(data.kills ?? 0)),
+      level_reached: Math.max(1, Number(data.level_reached ?? 1)),
+      played_at: timestampToIso(data.played_at ?? data.createdAt),
+    };
+  });
 
-  if (error || !data) {
-    return [];
-  }
+  rows.sort((a, b) => {
+    const primaryDiff = b[safeSort] - a[safeSort];
+    if (primaryDiff !== 0) {
+      return primaryDiff;
+    }
+    return parseTimestampMs(a.played_at) - parseTimestampMs(b.played_at);
+  });
 
-  const rows = data as unknown as RawGameRunRow[];
-
-  return rows.map((row, index) => ({
+  return rows.slice(0, safeLimit).map((row, index) => ({
     rank: index + 1,
-    id: String(row.id),
-    user_id: String(row.user_id),
-    username: extractUsername(row.profiles),
-    score: Number(row.score ?? 0),
-    survival_seconds: Number(row.survival_seconds ?? 0),
-    kills: Number(row.kills ?? 0),
-    level_reached: Number(row.level_reached ?? 1),
-    played_at: String(row.played_at),
+    ...row,
   }));
 }
 
 export async function submitGameRunClient(
+  userId: string,
+  username: string,
   summary: GameRunSummary
 ): Promise<SubmitRunResponse> {
+  const db = getFirebaseDb();
+  if (!db) {
+    return {
+      ok: false,
+      error: "Firebase chưa được cấu hình.",
+    };
+  }
+
+  if (!userId) {
+    return {
+      ok: false,
+      error: "Vui lòng đăng nhập để lưu kết quả trận đấu.",
+    };
+  }
+
   try {
-    const response = await fetch("/api/runs", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(summary),
+    const cleanUsername = username.trim() || "Chiến binh";
+    const score = Math.max(0, Math.floor(Number(summary.score) || 0));
+    const survivalSeconds = Math.max(
+      0,
+      Math.floor(Number(summary.survival_seconds) || 0)
+    );
+    const kills = Math.max(0, Math.floor(Number(summary.kills) || 0));
+    const levelReached = Math.max(
+      1,
+      Math.floor(Number(summary.level_reached) || 1)
+    );
+    const goldEarned = Math.max(0, Math.floor(Number(summary.gold_earned) || 0));
+
+    const runDocRef = await addDoc(collection(db, "game_runs"), {
+      userId,
+      username: cleanUsername,
+      score,
+      survival_seconds: survivalSeconds,
+      kills,
+      level_reached: levelReached,
+      gold_earned: goldEarned,
+      played_at: serverTimestamp(),
     });
 
-    const payload = (await response.json()) as Partial<SubmitRunResponse>;
+    const userRef = doc(db, "users", userId);
+    const newGold = await runTransaction(db, async (tx) => {
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists()) {
+        return goldEarned;
+      }
+      const userData = userSnap.data() as Record<string, unknown>;
+      const currentGold = Math.max(0, Number(userData.gold ?? 0));
+      const updatedGold = currentGold + goldEarned;
+      tx.update(userRef, { gold: updatedGold });
+      return updatedGold;
+    });
 
-    if (!response.ok || !payload.ok) {
-      return {
-        ok: false,
-        error:
-          payload.error ?? "Không thể lưu kết quả trận đấu. Vui lòng thử lại.",
-      };
-    }
+    const run: GameRun = {
+      id: runDocRef.id,
+      userId,
+      username: cleanUsername,
+      score,
+      survival_seconds: survivalSeconds,
+      kills,
+      level_reached: levelReached,
+      gold_earned: goldEarned,
+      played_at: new Date().toISOString(),
+    };
 
     return {
       ok: true,
-      run: payload.run,
-      newGold: payload.newGold,
+      run,
+      newGold,
     };
-  } catch {
+  } catch (err) {
+    console.error("[leaderboardRepository] Lỗi lưu lượt chơi:", err);
     return {
       ok: false,
-      error: "Lỗi kết nối máy chủ khi lưu kết quả trận đấu.",
+      error:
+        err instanceof Error
+          ? err.message
+          : "Không thể lưu kết quả trận đấu. Vui lòng thử lại.",
     };
   }
 }

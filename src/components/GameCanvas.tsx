@@ -51,7 +51,56 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyEntity): void {
   ctx.save();
   ctx.translate(e.x, e.y);
 
-  if (e.kind === "boss") {
+  if (e.kind === "hidden_boss") {
+    // Giant Abyssal Sovereign — Pulsing neon violet/fuchsia Octagon
+    const pulse = 1 + Math.sin(performance.now() * 0.01) * 0.09;
+    const aura = ctx.createRadialGradient(
+      0,
+      0,
+      e.radius * 0.35,
+      0,
+      0,
+      e.radius * 2.1 * pulse
+    );
+    aura.addColorStop(0, "rgba(232, 121, 249, 0.42)");
+    aura.addColorStop(0.55, "rgba(147, 51, 234, 0.22)");
+    aura.addColorStop(1, "rgba(147, 51, 234, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, e.radius * 2.1 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dash telegraph laser guide
+    if (e.dashTelegraph > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(e.dashDirX * 260, e.dashDirY * 260);
+      ctx.strokeStyle = "rgba(244, 114, 182, 0.7)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.rotate(e.angle);
+    drawPolygon(ctx, 8, e.radius);
+    ctx.fillStyle = isFlash ? "#FFFFFF" : "rgba(147, 51, 234, 0.92)";
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = isFlash ? "#FFFFFF" : "#E879F9";
+    ctx.stroke();
+
+    ctx.rotate(-e.angle * 2.2);
+    drawPolygon(ctx, 4, e.radius * 0.62);
+    ctx.fillStyle = isFlash ? "#FAE8FF" : "rgba(232, 121, 249, 0.85)";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#FDF4FF";
+    ctx.stroke();
+    ctx.restore();
+  } else if (e.kind === "boss") {
     // Pulsing outer crimson/amber aura
     const pulse = 1 + Math.sin(performance.now() * 0.008) * 0.07;
     const aura = ctx.createRadialGradient(
@@ -283,6 +332,72 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         ctx.strokeStyle = "rgba(51, 65, 85, 0.55)";
         ctx.lineWidth = 1.25;
         ctx.stroke();
+
+        // 2b. Closed Secret Arena circular sealed wall
+        if (model.inSecretArena) {
+          const r = model.secretArenaRadius;
+          const arenaGlow = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, r + 60);
+          arenaGlow.addColorStop(0, "rgba(88, 28, 135, 0.08)");
+          arenaGlow.addColorStop(0.82, "rgba(147, 51, 234, 0.18)");
+          arenaGlow.addColorStop(1, "rgba(232, 121, 249, 0)");
+          ctx.fillStyle = arenaGlow;
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 60, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.strokeStyle = "#C084FC";
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 10, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(232, 121, 249, 0.45)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([12, 10]);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 2c. 5-Minute Hidden Boss Void Portal (in main arena)
+        if (model.hiddenPortal && !model.inSecretArena) {
+          const pt = model.hiddenPortal;
+          const pulse = 1 + Math.sin(performance.now() * 0.008) * 0.08;
+          ctx.save();
+          ctx.translate(pt.x, pt.y);
+
+          const pGrad = ctx.createRadialGradient(0, 0, 6, 0, 0, pt.radius * 1.9 * pulse);
+          pGrad.addColorStop(0, "rgba(240, 171, 252, 0.95)");
+          pGrad.addColorStop(0.45, "rgba(168, 85, 247, 0.55)");
+          pGrad.addColorStop(1, "rgba(168, 85, 247, 0)");
+          ctx.fillStyle = pGrad;
+          ctx.beginPath();
+          ctx.arc(0, 0, pt.radius * 1.9 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.save();
+          ctx.rotate(pt.spinAngle);
+          drawPolygon(ctx, 6, pt.radius * pulse);
+          ctx.strokeStyle = "#E879F9";
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.rotate(-pt.spinAngle * 2.1);
+          drawPolygon(ctx, 6, pt.radius * 0.62);
+          ctx.fillStyle = "rgba(88, 28, 135, 0.85)";
+          ctx.fill();
+          ctx.strokeStyle = "#F5D0FE";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.textAlign = "center";
+          ctx.font = "700 12px var(--font-mono), ui-monospace, monospace";
+          ctx.fillStyle = "#F5D0FE";
+          ctx.fillText(`CỔNG BOSS ẨN (${Math.ceil(pt.life)}s)`, 0, -pt.radius - 14);
+          ctx.restore();
+        }
 
         // 3. Shockwave expanding rings
         for (let i = 0; i < model.shockwaves.length; i++) {
@@ -551,6 +666,30 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
 
         ctx.restore();
 
+        // 5b. Hidden Boss Enemy Void Orbs
+        for (let i = 0; i < model.enemyProjectiles.length; i++) {
+          const ep = model.enemyProjectiles[i];
+          ctx.save();
+          ctx.translate(ep.x, ep.y);
+          const og = ctx.createRadialGradient(0, 0, 1, 0, 0, ep.radius * 2.1);
+          og.addColorStop(0, "#FDF4FF");
+          og.addColorStop(0.45, ep.color);
+          og.addColorStop(1, "rgba(168, 85, 247, 0)");
+          ctx.fillStyle = og;
+          ctx.beginPath();
+          ctx.arc(0, 0, ep.radius * 2.1, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(0, 0, ep.radius, 0, Math.PI * 2);
+          ctx.fillStyle = "#FAF5FF";
+          ctx.strokeStyle = "#E879F9";
+          ctx.lineWidth = 2;
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
         // 10. Geometric death & hit particles
         for (let i = 0; i < model.particles.length; i++) {
           const pt = model.particles[i];
@@ -612,6 +751,33 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         vignette.addColorStop(1, "rgba(2, 6, 23, 0.55)");
         ctx.fillStyle = vignette;
         ctx.fillRect(0, 0, width, height);
+
+        // 12b. Off-screen directional arrow pointing to Hidden Boss Portal
+        if (model.hiddenPortal && !model.inSecretArena) {
+          const sx = model.hiddenPortal.x - camX + halfW;
+          const sy = model.hiddenPortal.y - camY + halfH;
+          if (sx < 24 || sx > width - 24 || sy < 24 || sy > height - 24) {
+            const angle = Math.atan2(sy - halfH, sx - halfW);
+            const margin = 46;
+            const ix = Math.max(margin, Math.min(width - margin, halfW + Math.cos(angle) * (halfW - margin)));
+            const iy = Math.max(margin + 40, Math.min(height - margin, halfH + Math.sin(angle) * (halfH - margin)));
+            ctx.save();
+            ctx.translate(ix, iy);
+            ctx.rotate(angle);
+            ctx.beginPath();
+            ctx.moveTo(14, 0);
+            ctx.lineTo(-10, -9);
+            ctx.lineTo(-6, 0);
+            ctx.lineTo(-10, 9);
+            ctx.closePath();
+            ctx.fillStyle = "#E879F9";
+            ctx.fill();
+            ctx.strokeStyle = "#FAF5FF";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
 
         // 13. Subtle virtual joystick indicator when touch/pointer dragging
         const stick = stickRef.current;

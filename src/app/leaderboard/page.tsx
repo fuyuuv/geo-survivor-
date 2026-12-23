@@ -72,16 +72,16 @@ function RankBadge({ rank }: { rank: number }) {
 }
 
 export default function LeaderboardPage() {
-  const { user, supabaseReady } = useAuth();
+  const { user, firebaseReady } = useAuth();
 
   const [sortBy, setSortBy] = useState<LeaderboardSortBy>("score");
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
-  const [loading, setLoading] = useState<boolean>(supabaseReady);
+  const [loading, setLoading] = useState<boolean>(firebaseReady);
   const [error, setError] = useState<string | null>(null);
 
   const loadLeaderboard = useCallback(
     async (sort: LeaderboardSortBy) => {
-      if (!supabaseReady) {
+      if (!firebaseReady) {
         setLoading(false);
         return;
       }
@@ -97,7 +97,7 @@ export default function LeaderboardPage() {
         setLoading(false);
       }
     },
-    [supabaseReady]
+    [firebaseReady]
   );
 
   useEffect(() => {
@@ -163,7 +163,7 @@ export default function LeaderboardPage() {
           <button
             type="button"
             onClick={() => void loadLeaderboard(sortBy)}
-            disabled={loading || !supabaseReady}
+            disabled={loading || !firebaseReady}
             aria-label="Làm mới bảng xếp hạng"
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-surface hover:bg-panel border border-slate-800 hover:border-slate-700 text-slate-300 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
           >
@@ -175,20 +175,20 @@ export default function LeaderboardPage() {
         </div>
       </div>
 
-      {/* Supabase Not Configured State */}
-      {!supabaseReady ? (
+      {/* Firebase Not Configured State */}
+      {!firebaseReady ? (
         <div className="rounded-2xl bg-surface border border-slate-800 p-8 text-center space-y-4">
           <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mx-auto">
             <Terminal className="w-6 h-6" />
           </div>
           <div className="max-w-md mx-auto space-y-1.5">
             <h2 className="text-lg font-bold text-slate-100">
-              Bảng xếp hạng yêu cầu kết nối Supabase
+              Bảng xếp hạng yêu cầu kết nối Firebase
             </h2>
             <p className="text-sm text-slate-400">
               Hiện dự án đang chạy ở Chế độ Khách (chưa cấu hình{" "}
               <code className="font-mono text-xs text-cyan-300">.env.local</code>
-              ). Hãy thiết lập Supabase để lưu và xem bảng xếp hạng toàn cầu.
+              ). Hãy thiết lập Firebase để lưu và xem bảng xếp hạng toàn cầu.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -200,7 +200,7 @@ export default function LeaderboardPage() {
               <span>Chơi ở Chế độ Khách</span>
             </Link>
             <Link
-              href="/auth"
+              href="/login"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-obsidian hover:bg-slate-900 border border-slate-800 text-slate-300 font-medium text-sm transition-colors"
             >
               Xem hướng dẫn cấu hình
@@ -282,7 +282,7 @@ export default function LeaderboardPage() {
                 <tbody className="divide-y divide-slate-800/70 text-sm">
                   {entries.map((entry) => {
                     const isCurrentUser = Boolean(
-                      user && entry.user_id === user.id
+                      user && entry.user_id === user.uid
                     );
                     const isTopThree = entry.rank <= 3;
 

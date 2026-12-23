@@ -24,15 +24,19 @@ import { GameOverModal, type SaveRunStatus } from "@/components/GameOverModal";
 import { LevelUpModal } from "@/components/LevelUpModal";
 import { GameController } from "@/controllers/gameController";
 import { submitGameRunClient } from "@/models/repositories/leaderboardRepository";
-import type {
-  GameHudSnapshot,
-  GameRunSummary,
-  MetaBonuses,
-  UpgradeOption,
+import {
+  DIFFICULTY_CONFIGS,
+  DIFFICULTY_LIST,
+  type DifficultyId,
+  type GameHudSnapshot,
+  type GameRunSummary,
+  type MetaBonuses,
+  type UpgradeOption,
 } from "@/models/types";
 
 const INITIAL_HUD: GameHudSnapshot = {
   phase: "ready",
+  difficulty: "normal",
   hp: 100,
   maxHp: 100,
   xp: 0,
@@ -51,6 +55,17 @@ const INITIAL_HUD: GameHudSnapshot = {
   muted: false,
   bossActive: false,
   bossHpRatio: 0,
+  enemyHpBonusPct: 0,
+  enemyDmgBonusPct: 0,
+  inSecretArena: false,
+  secretBossActive: false,
+  secretBossHpRatio: 0,
+  portalActive: false,
+  portalTimeLeft: 0,
+  nextPortalInSeconds: 300,
+  secretRelicCount: 0,
+  bannerMessage: null,
+  bannerTone: null,
 };
 
 function formatPctBonus(multiplier: number): string {
@@ -64,7 +79,7 @@ export default function PlayPage() {
     profile,
     metaBonuses,
     loading: authLoading,
-    supabaseReady,
+    firebaseReady,
     refreshProfile,
     setLocalGold,
   } = useAuth();
@@ -75,6 +90,8 @@ export default function PlayPage() {
   const runTokenRef = useRef(0);
 
   const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
+  const [selectedDifficulty, setSelectedDifficulty] =
+    useState<DifficultyId>("normal");
   const [upgradeOptions, setUpgradeOptions] = useState<UpgradeOption[]>([]);
   const [runSummary, setRunSummary] = useState<GameRunSummary | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveRunStatus>({ state: "idle" });
@@ -82,14 +99,16 @@ export default function PlayPage() {
   // Keep latest auth refs so GameController callbacks never capture stale closures
   const authRef = useRef({
     user,
-    supabaseReady,
+    profile,
+    firebaseReady,
     metaBonuses,
     refreshProfile,
     setLocalGold,
   });
   authRef.current = {
     user,
-    supabaseReady,
+    profile,
+    firebaseReady,
     metaBonuses,
     refreshProfile,
     setLocalGold,
@@ -98,7 +117,8 @@ export default function PlayPage() {
   const submitRun = useCallback(async (summary: GameRunSummary, token: number) => {
     const {
       user: currentUser,
-      supabaseReady: isReady,
+      profile: currentProfile,
+      firebaseReady: isReady,
       refreshProfile: doRefresh,
       setLocalGold: updateGold,
     } = authRef.current;
@@ -115,7 +135,15 @@ export default function PlayPage() {
     }
 
     try {
-      const res = await submitGameRunClient(summary);
+      const playerName =
+        currentProfile?.fullName ??
+        currentUser.email.split("@")[0] ??
+        "Chiến binh";
+      const res = await submitGameRunClient(
+        currentUser.uid,
+        playerName,
+        summary
+      );
       if (!mountedRef.current || runTokenRef.current !== token) return;
 
       if (res.ok) {
@@ -181,8 +209,8 @@ export default function PlayPage() {
     setUpgradeOptions([]);
     setSaveStatus({ state: "idle" });
     const bonuses: MetaBonuses = authRef.current.metaBonuses;
-    controller.start(bonuses);
-  }, []);
+    controller.start(bonuses, selectedDifficulty);
+  }, [selectedDifficulty]);
 
   const handleSelectUpgrade = useCallback((option: UpgradeOption) => {
     setUpgradeOptions([]);
@@ -283,11 +311,11 @@ export default function PlayPage() {
                   <div className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-1.5 text-xs text-slate-400">
                     Đang tải hồ sơ người chơi...
                   </div>
-                ) : user && supabaseReady ? (
+                ) : user && firebaseReady ? (
                   <div className="inline-flex flex-wrap items-center justify-center gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1.5 text-xs text-emerald-200">
                     <span className="flex items-center gap-1.5 font-semibold">
                       <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
-                      {profile?.username ?? user.email ?? "Chiến binh"}
+                      {profile?.fullName ?? user.email ?? "Chiến binh"}
                     </span>
                     <span className="h-3 w-px bg-emerald-500/30" />
                     <span className="flex items-center gap-1 font-mono font-bold text-amber-300">
@@ -300,7 +328,7 @@ export default function PlayPage() {
                     <UserX className="h-3.5 w-3.5 text-amber-400" />
                     <span>Chế độ Khách (không lưu điểm)</span>
                     <Link
-                      href="/auth"
+                      href="/login"
                       className="font-semibold text-amber-300 underline decoration-amber-400/60 underline-offset-2 hover:text-amber-200"
                     >
                       Đăng nhập
@@ -308,6 +336,46 @@ export default function PlayPage() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Difficulty Mode Selector */}
+            <div className="mb-5 rounded-xl border border-slate-800 bg-slate-950/75 p-4">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Chọn chế độ độ khó
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Quái mạnh dần mỗi lần bạn lên cấp (+12% HP, +8% ST)
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {DIFFICULTY_LIST.map((cfg) => {
+                  const active = selectedDifficulty === cfg.id;
+                  return (
+                    <button
+                      key={cfg.id}
+                      type="button"
+                      onClick={() => setSelectedDifficulty(cfg.id)}
+                      className={`rounded-xl border px-3 py-2 text-center transition-all ${
+                        active
+                          ? `${cfg.accentClass} ring-1 ring-current shadow-lg`
+                          : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                      }`}
+                    >
+                      <div className="text-xs font-bold">{cfg.label}</div>
+                      <div className="mt-0.5 font-mono text-[10px] opacity-80">
+                        {Math.round(cfg.rewardMult * 100)}% Thưởng
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2.5 text-xs text-slate-400">
+                {DIFFICULTY_CONFIGS[selectedDifficulty].description} Cứ mỗi{" "}
+                <span className="text-fuchsia-300 font-semibold">5 phút</span> sẽ
+                mở <span className="text-fuchsia-300 font-semibold">Cổng Boss Ẩn</span>{" "}
+                vào không gian kín (thắng nhận Cổ Vật Ẩn, thua bị đẩy ra còn 30% HP).
+              </p>
             </div>
 
             {/* Active Meta-Upgrades from Shop */}

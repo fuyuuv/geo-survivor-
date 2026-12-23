@@ -2,15 +2,18 @@
 // Game Engine Model (Pure TypeScript Simulation — Zero React Imports)
 // ============================================================================
 
-import type {
-  EnemyKind,
-  GameHudSnapshot,
-  GamePhase,
-  GameRunSummary,
-  MetaBonuses,
-  PassiveId,
-  UpgradeOption,
-  WeaponId,
+import {
+  DIFFICULTY_CONFIGS,
+  type DifficultyId,
+  type EnemyKind,
+  type GameHudSnapshot,
+  type GamePhase,
+  type GameRunSummary,
+  type HudBannerTone,
+  type MetaBonuses,
+  type PassiveId,
+  type UpgradeOption,
+  type WeaponId,
 } from "@/models/types";
 
 export interface MoveInput {
@@ -161,6 +164,44 @@ export interface OrbitBladePose {
   radius: number;
 }
 
+export interface HiddenPortalEntity {
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  tier: number;
+  spinAngle: number;
+}
+
+export interface EnemyProjectileEntity {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  damage: number;
+  life: number;
+  color: string;
+}
+
+interface SavedMainArenaState {
+  playerX: number;
+  playerY: number;
+  enemies: EnemyEntity[];
+  projectiles: ProjectileEntity[];
+  pickups: PickupEntity[];
+  shockwaves: ShockwaveEntity[];
+  lightningArcs: LightningArcEntity[];
+}
+
+const HIDDEN_PORTAL_INTERVAL = 300; // 5 minutes (300 seconds)
+const HIDDEN_PORTAL_DURATION = 60; // Portal stays open for 60 seconds
+const SECRET_ARENA_RADIUS = 380;
+const ENEMY_HP_PER_LEVEL = 0.12; // +12% HP per player level
+const ENEMY_DMG_PER_LEVEL = 0.08; // +8% Damage per player level
+
 const DEFAULT_META_BONUSES: MetaBonuses = {
   bonusMaxHp: 0,
   damageMultiplier: 1,
@@ -285,6 +326,7 @@ function calcXpToNext(level: number): number {
 
 export class GameEngineModel {
   public phase: GamePhase = "ready";
+  public difficulty: DifficultyId = "normal";
   public metaBonuses: MetaBonuses = { ...DEFAULT_META_BONUSES };
 
   public player: PlayerState;
@@ -293,11 +335,20 @@ export class GameEngineModel {
 
   public enemies: EnemyEntity[] = [];
   public projectiles: ProjectileEntity[] = [];
+  public enemyProjectiles: EnemyProjectileEntity[] = [];
   public pickups: PickupEntity[] = [];
   public particles: ParticleEntity[] = [];
   public floatingTexts: FloatingTextEntity[] = [];
   public shockwaves: ShockwaveEntity[] = [];
   public lightningArcs: LightningArcEntity[] = [];
+
+  // Hidden Boss Portal & Closed Secret Arena state
+  public hiddenPortal: HiddenPortalEntity | null = null;
+  public inSecretArena = false;
+  public readonly secretArenaRadius = SECRET_ARENA_RADIUS;
+  public secretRelicCount = 0;
+  public bannerMessage: string | null = null;
+  public bannerTone: HudBannerTone | null = null;
 
   public elapsedSeconds = 0;
   public score = 0;
@@ -314,6 +365,12 @@ export class GameEngineModel {
   private spawnTimer = 0;
   private nextBossTime = 60;
   private bossSpawnCount = 0;
+  private nextPortalTime = HIDDEN_PORTAL_INTERVAL;
+  private portalSpawnCount = 0;
+  private activeSecretTier = 1;
+  private secretBossOrbCooldown = 2.4;
+  private savedMainState: SavedMainArenaState | null = null;
+  private bannerTimer = 0;
 
   private pulseCooldown = 0.25;
   private novaCooldown = 1.5;
@@ -361,9 +418,11 @@ export class GameEngineModel {
 
   public reset(
     bonuses: MetaBonuses = DEFAULT_META_BONUSES,
-    initialPhase: GamePhase = "playing"
+    initialPhase: GamePhase = "playing",
+    difficulty: DifficultyId = "normal"
   ): void {
     this.metaBonuses = { ...bonuses };
+    this.difficulty = difficulty;
     this.phase = initialPhase;
     this.player = this.createInitialPlayer(this.metaBonuses);
 
@@ -383,11 +442,24 @@ export class GameEngineModel {
 
     this.enemies = [];
     this.projectiles = [];
+    this.enemyProjectiles = [];
     this.pickups = [];
     this.particles = [];
     this.floatingTexts = [];
     this.shockwaves = [];
     this.lightningArcs = [];
+
+    this.hiddenPortal = null;
+    this.inSecretArena = false;
+    this.secretRelicCount = 0;
+    this.savedMainState = null;
+    this.bannerMessage = null;
+    this.bannerTone = null;
+    this.bannerTimer = 0;
+    this.nextPortalTime = HIDDEN_PORTAL_INTERVAL;
+    this.portalSpawnCount = 0;
+    this.activeSecretTier = 1;
+    this.secretBossOrbCooldown = 2.4;
 
     this.elapsedSeconds = 0;
     this.score = 0;
@@ -412,14 +484,17 @@ export class GameEngineModel {
   }
 
   public getDamageMultiplier(): number {
-    return this.metaBonuses.damageMultiplier * (1 + this.passives.might * 0.18);
+    return (
+      this.metaBonuses.damageMultiplier *
+      (1 + this.passives.might * 0.18 + this.secretRelicCount * 0.25)
+    );
   }
 
   public getMoveSpeed(): number {
     return (
       BASE_MOVE_SPEED *
       this.metaBonuses.speedMultiplier *
-      (1 + this.passives.haste * 0.1)
+      (1 + this.passives.haste * 0.1 + this.secretRelicCount * 0.1)
     );
   }
 
@@ -432,7 +507,28 @@ export class GameEngineModel {
   }
 
   public getCooldownMultiplier(): number {
-    return Math.max(0.45, 1 - this.passives.cooldown * 0.1);
+    return Math.max(
+      0.35,
+      1 - this.passives.cooldown * 0.1 - this.secretRelicCount * 0.12
+    );
+  }
+
+  public getLevelEnemyHpMultiplier(): number {
+    return 1 + Math.max(0, this.player.level - 1) * ENEMY_HP_PER_LEVEL;
+  }
+
+  public getLevelEnemyDmgMultiplier(): number {
+    return 1 + Math.max(0, this.player.level - 1) * ENEMY_DMG_PER_LEVEL;
+  }
+
+  private setBanner(
+    message: string,
+    tone: HudBannerTone,
+    duration = 5.5
+  ): void {
+    this.bannerMessage = message;
+    this.bannerTone = tone;
+    this.bannerTimer = duration;
   }
 
   public getOrbitBlades(): OrbitBladePose[] {
@@ -469,25 +565,40 @@ export class GameEngineModel {
       return events;
     }
 
+    const diff = DIFFICULTY_CONFIGS[this.difficulty];
     this.elapsedSeconds += dt;
-    this.scoreAccumulator += dt * 4;
+    this.scoreAccumulator += dt * 4 * diff.rewardMult;
     if (this.scoreAccumulator >= 1) {
       const add = Math.floor(this.scoreAccumulator);
       this.score += add;
       this.scoreAccumulator -= add;
     }
 
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) {
+        this.bannerMessage = null;
+        this.bannerTone = null;
+      }
+    }
+
     // 1. Update player movement & timers
     this.updatePlayer(dt, input);
 
-    // 2. Spawning waves & bosses
-    this.updateSpawning(dt, viewWidth, viewHeight, events);
+    // 1b. Update 5-minute Hidden Boss Portal (main arena only)
+    this.updateHiddenPortal(dt, events);
+
+    // 2. Spawning waves & bosses (paused while inside closed secret arena)
+    if (!this.inSecretArena) {
+      this.updateSpawning(dt, viewWidth, viewHeight, events);
+    }
 
     // 3. Auto-weapons
     this.updateWeapons(dt, events);
 
-    // 4. Projectiles & Shockwaves
+    // 4. Projectiles, Enemy Orbs & Shockwaves
     this.updateProjectiles(dt, events);
+    this.updateEnemyProjectiles(dt, events);
     this.updateShockwaves(dt, events);
     this.updateLightningArcs(dt);
 
@@ -502,8 +613,12 @@ export class GameEngineModel {
     this.updateFloatingTexts(dt);
     this.updateScreenShake(dt);
 
-    // 8. Check death
+    // 8. Check death (or defeat inside Hidden Boss arena -> eject at 30% HP!)
     if (this.player.hp <= 0) {
+      if (this.inSecretArena) {
+        this.exitSecretArena(false, events);
+        return events;
+      }
       this.player.hp = 0;
       this.phase = "gameover";
       events.gameOver = true;
@@ -524,9 +639,9 @@ export class GameEngineModel {
       this.spawnFloatingText(
         this.player.x,
         this.player.y - 26,
-        `LEVEL ${this.player.level}!`,
+        `LEVEL ${this.player.level}! QUÁI MẠNH HƠN!`,
         "#34D399",
-        16
+        15
       );
     }
 
@@ -557,11 +672,269 @@ export class GameEngineModel {
     this.player.x += this.player.vx * dt;
     this.player.y += this.player.vy * dt;
 
+    // Clamp player strictly inside the closed secret boss arena
+    if (this.inSecretArena) {
+      const maxR = this.secretArenaRadius - this.player.radius - 4;
+      const dist = Math.hypot(this.player.x, this.player.y);
+      if (dist > maxR && dist > 0.001) {
+        this.player.x = (this.player.x / dist) * maxR;
+        this.player.y = (this.player.y / dist) * maxR;
+      }
+    }
+
     if (this.player.invulnTimer > 0) {
       this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
     }
     if (this.player.hurtFlash > 0) {
       this.player.hurtFlash = Math.max(0, this.player.hurtFlash - dt);
+    }
+  }
+
+  private updateHiddenPortal(dt: number, events: GameEvents): void {
+    if (this.inSecretArena) return;
+
+    // Spawn a Hidden Boss Portal every 5 minutes (300s)
+    if (!this.hiddenPortal && this.elapsedSeconds >= this.nextPortalTime) {
+      this.portalSpawnCount += 1;
+      this.nextPortalTime += HIDDEN_PORTAL_INTERVAL;
+
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 250;
+      this.hiddenPortal = {
+        x: this.player.x + Math.cos(angle) * dist,
+        y: this.player.y + Math.sin(angle) * dist,
+        radius: 42,
+        life: HIDDEN_PORTAL_DURATION,
+        maxLife: HIDDEN_PORTAL_DURATION,
+        tier: this.portalSpawnCount,
+        spinAngle: 0,
+      };
+      events.bossSpawn = true;
+      this.addScreenShake(9);
+      this.setBanner(
+        `CỔNG BOSS ẨN #${this.portalSpawnCount} ĐÃ MỞ! Bước vào cổng tím trong ${HIDDEN_PORTAL_DURATION}s để khiêu chiến!`,
+        "purple",
+        7
+      );
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 44,
+        "CỔNG BOSS ẨN ĐÃ MỞ!",
+        "#C084FC",
+        16
+      );
+    }
+
+    if (!this.hiddenPortal) return;
+
+    this.hiddenPortal.life -= dt;
+    this.hiddenPortal.spinAngle += dt * 2.2;
+
+    if (this.hiddenPortal.life <= 0) {
+      this.hiddenPortal = null;
+      this.setBanner("Cổng Boss Ẩn đã khép lại. Chờ đợt 5 phút tiếp theo!", "amber", 4);
+      return;
+    }
+
+    // Check if player enters the portal
+    const dx = this.player.x - this.hiddenPortal.x;
+    const dy = this.player.y - this.hiddenPortal.y;
+    const enterDist = this.player.radius + this.hiddenPortal.radius - 4;
+    if (dx * dx + dy * dy <= enterDist * enterDist) {
+      this.enterSecretArena(this.hiddenPortal.tier, events);
+    }
+  }
+
+  private enterSecretArena(tier: number, events: GameEvents): void {
+    // Freeze and store current main arena state
+    this.savedMainState = {
+      playerX: this.player.x,
+      playerY: this.player.y,
+      enemies: this.enemies,
+      projectiles: this.projectiles,
+      pickups: this.pickups,
+      shockwaves: this.shockwaves,
+      lightningArcs: this.lightningArcs,
+    };
+
+    this.hiddenPortal = null;
+    this.inSecretArena = true;
+    this.activeSecretTier = tier;
+    this.secretBossOrbCooldown = 2.0;
+
+    // Reset active lists inside sealed arena
+    this.enemies = [];
+    this.projectiles = [];
+    this.enemyProjectiles = [];
+    this.pickups = [];
+    this.shockwaves = [];
+    this.lightningArcs = [];
+
+    // Place player near bottom of sealed circular arena & Hidden Boss near top
+    this.player.x = 0;
+    this.player.y = 190;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.invulnTimer = 1.2;
+
+    this.spawnEnemy("hidden_boss", 0, -145);
+    events.bossSpawn = true;
+    this.addScreenShake(12);
+    this.spawnBurst(0, 190, "#C084FC", 20, "circle");
+    this.spawnBurst(0, -145, "#E879F9", 28, "square");
+    this.setBanner(
+      `KHÔNG GIAN KÍN — BOSS ẨN CẤP ${tier}: HƯ KHÔNG VƯƠNG! Thắng nhận Cổ Vật Ẩn, thua bị đẩy ra còn 30% HP.`,
+      "purple",
+      6.5
+    );
+  }
+
+  private exitSecretArena(victory: boolean, events?: GameEvents): void {
+    const saved = this.savedMainState;
+    this.inSecretArena = false;
+    this.savedMainState = null;
+    this.enemyProjectiles = [];
+
+    if (saved) {
+      this.player.x = saved.playerX;
+      this.player.y = saved.playerY;
+      this.enemies = saved.enemies;
+      this.projectiles = saved.projectiles;
+      this.pickups = saved.pickups;
+      this.shockwaves = saved.shockwaves;
+      this.lightningArcs = saved.lightningArcs;
+
+      // Push nearby enemies safely away from return point so player isn't trapped
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        const dx = e.x - this.player.x;
+        const dy = e.y - this.player.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 220) {
+          const angle = d > 0.01 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+          e.x = this.player.x + Math.cos(angle) * 240;
+          e.y = this.player.y + Math.sin(angle) * 240;
+        }
+      }
+    } else {
+      this.enemies = [];
+      this.projectiles = [];
+    }
+
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.invulnTimer = 3.0;
+
+    if (victory) {
+      const diff = DIFFICULTY_CONFIGS[this.difficulty];
+      const tier = this.activeSecretTier;
+      this.secretRelicCount += 1;
+
+      const bonusGold = Math.round(150 * tier * diff.rewardMult * this.metaBonuses.goldMultiplier);
+      const bonusScore = Math.round(2000 * tier * diff.rewardMult);
+      this.goldEarned += bonusGold;
+      this.score += bonusScore;
+
+      // Hidden Relic Permanent In-Run Reward: +30 Max HP, Full Heal, +25% DMG, -12% CD, +10% Speed, +1 Weapon Level
+      this.player.maxHp += 30;
+      this.player.hp = this.player.maxHp;
+
+      const weaponOrder: WeaponId[] = [
+        "pulse_bolt",
+        "orbit_blades",
+        "shockwave_nova",
+        "chain_spark",
+      ];
+      let upgradedLabel = "";
+      for (const wId of weaponOrder) {
+        if (this.weapons[wId] < MAX_WEAPON_LEVEL) {
+          this.weapons[wId] += 1;
+          upgradedLabel = `, +1 cấp ${WEAPON_META[wId].title}`;
+          break;
+        }
+      }
+
+      if (events) {
+        events.levelUp = true;
+      }
+      this.addScreenShake(12);
+      this.spawnBurst(this.player.x, this.player.y, "#34D399", 30, "circle");
+      this.spawnBurst(this.player.x, this.player.y, "#FBBF24", 22, "square");
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 38,
+        `PHẦN THƯỞNG ẨN! +${bonusGold}G • FULL HP`,
+        "#34D399",
+        16
+      );
+      this.setBanner(
+        `CHIẾN THẮNG BOSS ẨN! Nhận Cổ Vật #${this.secretRelicCount}: +25% ST, -12% Hồi chiêu, +30 HP tối đa, Hồi đầy máu, +${bonusGold} Vàng${upgradedLabel}!`,
+        "emerald",
+        8
+      );
+    } else {
+      // Defeated inside secret arena: Ejected back to main arena with 30% max HP!
+      this.player.hp = Math.max(1, Math.round(this.player.maxHp * 0.3));
+      this.player.hurtFlash = 0.35;
+      if (events) {
+        events.hurt = true;
+      }
+      this.addScreenShake(12);
+      this.spawnBurst(this.player.x, this.player.y, "#F43F5E", 24, "triangle");
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 36,
+        "BỊ ĐẨY RA! CÒN 30% HP",
+        "#FB7185",
+        16
+      );
+      this.setBanner(
+        `THẤT BẠI TRƯỚC BOSS ẨN! Bạn bị đẩy về đấu trường chính với 30% máu (${this.player.hp}/${this.player.maxHp} HP).`,
+        "rose",
+        6.5
+      );
+    }
+  }
+
+  private updateEnemyProjectiles(dt: number, events: GameEvents): void {
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const ep = this.enemyProjectiles[i];
+      ep.life -= dt;
+      if (ep.life <= 0) {
+        this.enemyProjectiles.splice(i, 1);
+        continue;
+      }
+      ep.x += ep.vx * dt;
+      ep.y += ep.vy * dt;
+
+      if (this.inSecretArena) {
+        const distFromCenter = Math.hypot(ep.x, ep.y);
+        if (distFromCenter > this.secretArenaRadius) {
+          this.enemyProjectiles.splice(i, 1);
+          continue;
+        }
+      }
+
+      const dx = this.player.x - ep.x;
+      const dy = this.player.y - ep.y;
+      const hitDist = this.player.radius + ep.radius - 2;
+      if (dx * dx + dy * dy <= hitDist * hitDist) {
+        if (this.player.invulnTimer <= 0) {
+          this.player.hp = Math.max(0, this.player.hp - ep.damage);
+          this.player.invulnTimer = 0.48;
+          this.player.hurtFlash = 0.22;
+          events.hurt = true;
+          this.addScreenShake(7);
+          this.spawnFloatingText(
+            this.player.x,
+            this.player.y - 22,
+            `-${ep.damage}`,
+            "#E879F9",
+            14
+          );
+        }
+        this.enemyProjectiles.splice(i, 1);
+      }
     }
   }
 
@@ -597,10 +970,11 @@ export class GameEngineModel {
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
 
-    // Smoothly ramp spawn cadence with survival time
+    // Smoothly ramp spawn cadence with survival time & selected difficulty
+    const diff = DIFFICULTY_CONFIGS[this.difficulty];
     const progress = this.elapsedSeconds;
-    const spawnInterval = Math.max(0.24, 1.05 - progress * 0.0042);
-    this.spawnTimer = spawnInterval;
+    const baseInterval = Math.max(0.24, 1.05 - progress * 0.0042);
+    this.spawnTimer = Math.max(0.18, baseInterval / diff.spawnRateMult);
 
     if (this.enemies.length >= MAX_ACTIVE_ENEMIES) return;
 
@@ -633,40 +1007,56 @@ export class GameEngineModel {
   }
 
   private spawnEnemy(kind: EnemyKind, x: number, y: number): void {
-    const hpScale = 1 + this.elapsedSeconds / 55;
-    const speedScale = 1 + Math.min(0.45, this.elapsedSeconds / 240);
+    const diff = DIFFICULTY_CONFIGS[this.difficulty];
+    const levelHpMult = this.getLevelEnemyHpMultiplier();
+    const levelDmgMult = this.getLevelEnemyDmgMultiplier();
+    const timeHpScale = 1 + this.elapsedSeconds / 55;
+    const hpScale = timeHpScale * levelHpMult * diff.hpMult;
+    const dmgScale = levelDmgMult * diff.dmgMult;
+    const speedScale =
+      (1 + Math.min(0.45, this.elapsedSeconds / 240)) * diff.speedMult;
 
     let radius = 12;
     let maxHp = 24 * hpScale;
     let speed = 115 * speedScale;
-    let contactDamage = 9;
-    let scoreValue = 15;
+    let contactDamage = Math.max(1, Math.round(9 * dmgScale));
+    let scoreValue = Math.round(15 * diff.rewardMult);
     let xpValue = 12;
 
     if (kind === "brute") {
       radius = 19;
       maxHp = 88 * hpScale;
       speed = 74 * speedScale;
-      contactDamage = 16;
-      scoreValue = 40;
+      contactDamage = Math.max(1, Math.round(16 * dmgScale));
+      scoreValue = Math.round(40 * diff.rewardMult);
       xpValue = 28;
     } else if (kind === "dasher") {
       radius = 14;
       maxHp = 46 * hpScale;
       speed = 92 * speedScale;
-      contactDamage = 14;
-      scoreValue = 35;
+      contactDamage = Math.max(1, Math.round(14 * dmgScale));
+      scoreValue = Math.round(35 * diff.rewardMult);
       xpValue = 24;
     } else if (kind === "boss") {
       radius = 36;
-      maxHp = 520 + (this.bossSpawnCount - 1) * 460;
-      speed = 88 * Math.min(1.28, speedScale);
-      contactDamage = 24;
-      scoreValue = 400 + (this.bossSpawnCount - 1) * 150;
+      maxHp = (520 + (this.bossSpawnCount - 1) * 460) * levelHpMult * diff.hpMult;
+      speed = 88 * Math.min(1.35, speedScale);
+      contactDamage = Math.max(1, Math.round(24 * dmgScale));
+      scoreValue = Math.round(
+        (400 + (this.bossSpawnCount - 1) * 150) * diff.rewardMult
+      );
       xpValue = 140;
+    } else if (kind === "hidden_boss") {
+      radius = 44;
+      const tier = this.activeSecretTier;
+      maxHp = (1350 + (tier - 1) * 1100) * levelHpMult * diff.hpMult;
+      speed = 96 * Math.min(1.32, diff.speedMult);
+      contactDamage = Math.max(1, Math.round(28 * dmgScale));
+      scoreValue = Math.round(1200 * tier * diff.rewardMult);
+      xpValue = 220;
     }
 
-    const roundedHp = Math.round(maxHp);
+    const roundedHp = Math.max(1, Math.round(maxHp));
 
     this.enemies.push({
       id: this.nextEntityId++,
@@ -1050,7 +1440,7 @@ export class GameEngineModel {
       const dirX = toPlayerX / distToPlayer;
       const dirY = toPlayerY / distToPlayer;
 
-      // Dasher periodic burst behavior
+      // Dasher & Hidden Boss burst/projectile behaviors
       if (e.kind === "dasher") {
         if (e.dashTimer > 0) {
           e.dashTimer -= dt;
@@ -1073,6 +1463,56 @@ export class GameEngineModel {
           if (e.dashCooldown <= 0 && distToPlayer < 420) {
             e.dashTelegraph = 0.34;
             e.dashCooldown = 2.6 + Math.random() * 0.9;
+            e.dashDirX = dirX;
+            e.dashDirY = dirY;
+          }
+        }
+      } else if (e.kind === "hidden_boss") {
+        e.angle += dt * 1.4;
+
+        // Radial void orb burst
+        this.secretBossOrbCooldown -= dt;
+        if (this.secretBossOrbCooldown <= 0) {
+          this.secretBossOrbCooldown = Math.max(1.8, 2.8 - this.activeSecretTier * 0.2);
+          const orbCount = 8 + Math.min(4, this.activeSecretTier * 2);
+          const orbSpeed = 205;
+          const orbDamage = Math.max(1, Math.round(e.contactDamage * 0.72));
+          for (let k = 0; k < orbCount; k++) {
+            const a = e.angle + (k * Math.PI * 2) / orbCount;
+            this.enemyProjectiles.push({
+              id: this.nextEntityId++,
+              x: e.x + Math.cos(a) * (e.radius + 6),
+              y: e.y + Math.sin(a) * (e.radius + 6),
+              vx: Math.cos(a) * orbSpeed,
+              vy: Math.sin(a) * orbSpeed,
+              radius: 7,
+              damage: orbDamage,
+              life: 3.5,
+              color: "#E879F9",
+            });
+          }
+          events.nova = true;
+        }
+
+        // Periodic telegraphed dash inside sealed arena
+        if (e.dashTimer > 0) {
+          e.dashTimer -= dt;
+          e.vx = e.dashDirX * 370;
+          e.vy = e.dashDirY * 370;
+        } else if (e.dashTelegraph > 0) {
+          e.dashTelegraph -= dt;
+          e.vx = dirX * e.speed * 0.15;
+          e.vy = dirY * e.speed * 0.15;
+          if (e.dashTelegraph <= 0) {
+            e.dashTimer = 0.48;
+          }
+        } else {
+          e.dashCooldown -= dt;
+          e.vx = dirX * e.speed;
+          e.vy = dirY * e.speed;
+          if (e.dashCooldown <= 0) {
+            e.dashTelegraph = 0.55;
+            e.dashCooldown = 3.8;
             e.dashDirX = dirX;
             e.dashDirY = dirY;
           }
@@ -1121,6 +1561,15 @@ export class GameEngineModel {
       e.x += (e.vx + sepX + e.knockVx) * dt;
       e.y += (e.vy + sepY + e.knockVy) * dt;
 
+      if (this.inSecretArena) {
+        const maxR = this.secretArenaRadius - e.radius - 4;
+        const dist = Math.hypot(e.x, e.y);
+        if (dist > maxR && dist > 0.001) {
+          e.x = (e.x / dist) * maxR;
+          e.y = (e.y / dist) * maxR;
+        }
+      }
+
       // Player contact collision
       const hitDist = e.radius + this.player.radius - 2;
       const pDx = this.player.x - e.x;
@@ -1157,7 +1606,14 @@ export class GameEngineModel {
 
     enemy.hp -= amount;
     enemy.hitFlash = 0.1;
-    const kbResist = enemy.kind === "boss" ? 0.12 : enemy.kind === "brute" ? 0.45 : 1;
+    const kbResist =
+      enemy.kind === "hidden_boss"
+        ? 0.06
+        : enemy.kind === "boss"
+          ? 0.12
+          : enemy.kind === "brute"
+            ? 0.45
+            : 1;
     enemy.knockVx += knockVx * kbResist;
     enemy.knockVy += knockVy * kbResist;
     events.hit = true;
@@ -1167,17 +1623,26 @@ export class GameEngineModel {
       enemy.y - enemy.radius - 4,
       `${amount}`,
       "#F8FAFC",
-      enemy.kind === "boss" ? 14 : 12
+      enemy.kind === "boss" || enemy.kind === "hidden_boss" ? 14 : 12
     );
 
     if (enemy.hp <= 0) {
-      this.handleEnemyDeath(enemy, accentColor);
+      this.handleEnemyDeath(enemy, accentColor, events);
     }
   }
 
-  private handleEnemyDeath(enemy: EnemyEntity, accentColor: string): void {
+  private handleEnemyDeath(
+    enemy: EnemyEntity,
+    accentColor: string,
+    events?: GameEvents
+  ): void {
     this.kills += 1;
     this.score += enemy.scoreValue;
+
+    if (enemy.kind === "hidden_boss") {
+      this.exitSecretArena(true, events);
+      return;
+    }
 
     const particleColor =
       enemy.kind === "swarmer"
@@ -1296,7 +1761,10 @@ export class GameEngineModel {
           this.score += 2;
           events.xpPickup = true;
         } else {
-          const exactGold = p.value * this.metaBonuses.goldMultiplier;
+          const exactGold =
+            p.value *
+            this.metaBonuses.goldMultiplier *
+            DIFFICULTY_CONFIGS[this.difficulty].rewardMult;
           this.goldFractional += exactGold;
           const whole = Math.floor(this.goldFractional);
           if (whole > 0) {
@@ -1575,18 +2043,23 @@ export class GameEngineModel {
   public getHudSnapshot(muted: boolean): GameHudSnapshot {
     let bossActive = false;
     let bossHpRatio = 0;
+    let secretBossActive = false;
+    let secretBossHpRatio = 0;
 
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      if (e.kind === "boss" && e.hp > 0) {
+      if (e.kind === "hidden_boss" && e.hp > 0) {
+        secretBossActive = true;
+        secretBossHpRatio = Math.max(0, Math.min(1, e.hp / e.maxHp));
+      } else if (e.kind === "boss" && e.hp > 0) {
         bossActive = true;
         bossHpRatio = Math.max(0, Math.min(1, e.hp / e.maxHp));
-        break;
       }
     }
 
     return {
       phase: this.phase,
+      difficulty: this.difficulty,
       hp: Math.ceil(this.player.hp),
       maxHp: Math.ceil(this.player.maxHp),
       xp: Math.floor(this.player.xp),
@@ -1600,6 +2073,20 @@ export class GameEngineModel {
       muted,
       bossActive,
       bossHpRatio,
+      enemyHpBonusPct: Math.round((this.getLevelEnemyHpMultiplier() - 1) * 100),
+      enemyDmgBonusPct: Math.round((this.getLevelEnemyDmgMultiplier() - 1) * 100),
+      inSecretArena: this.inSecretArena,
+      secretBossActive,
+      secretBossHpRatio,
+      portalActive: Boolean(this.hiddenPortal),
+      portalTimeLeft: this.hiddenPortal ? Math.ceil(this.hiddenPortal.life) : 0,
+      nextPortalInSeconds: Math.max(
+        0,
+        Math.ceil(this.nextPortalTime - this.elapsedSeconds)
+      ),
+      secretRelicCount: this.secretRelicCount,
+      bannerMessage: this.bannerMessage,
+      bannerTone: this.bannerTone,
     };
   }
 
