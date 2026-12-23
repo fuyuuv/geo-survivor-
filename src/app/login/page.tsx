@@ -144,12 +144,20 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
-              >
-                Mật khẩu
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="login-password"
+                  className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
+                >
+                  Mật khẩu
+                </label>
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-medium text-cyan-400 hover:text-cyan-300 transition-colors"
+                >
+                  Quên mật khẩu?
+                </Link>
+              </div>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input

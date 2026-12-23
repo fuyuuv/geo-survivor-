@@ -11,6 +11,7 @@ import React, {
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   type User as FirebaseUser,
@@ -67,6 +68,7 @@ export interface AuthContextValue {
     password: string,
     fullName: string
   ) => Promise<{ ok: boolean; error?: string }>;
+  resetPassword: (email: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   setLocalGold: (gold: number) => void;
@@ -408,6 +410,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const resetPassword = useCallback(
+    async (email: string): Promise<{ ok: boolean; error?: string }> => {
+      const auth = getFirebaseAuth();
+      if (!auth) {
+        return {
+          ok: false,
+          error:
+            "Firebase chưa được cấu hình. Vui lòng thiết lập biến môi trường.",
+        };
+      }
+
+      try {
+        const cleanEmail = email.trim();
+        const continueUrl =
+          typeof window !== "undefined"
+            ? `${window.location.origin}/login`
+            : undefined;
+        await sendPasswordResetEmail(
+          auth,
+          cleanEmail,
+          continueUrl ? { url: continueUrl } : undefined
+        );
+        return { ok: true };
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: string }).code ?? "")
+            : err instanceof Error
+              ? err.message
+              : "Không thể gửi email đặt lại mật khẩu.";
+        return { ok: false, error: mapFirebaseAuthError(code) };
+      }
+    },
+    []
+  );
+
   const logout = useCallback(async () => {
     const auth = getFirebaseAuth();
     if (auth) {
@@ -452,6 +490,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       firebaseReady,
       login,
       register,
+      resetPassword,
       logout,
       refreshProfile,
       setLocalGold,
@@ -469,6 +508,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       firebaseReady,
       login,
       register,
+      resetPassword,
       logout,
       refreshProfile,
       setLocalGold,
